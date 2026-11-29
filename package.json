@@ -1,7 +1,7 @@
 {
   "name": "@panphora/claycli",
   "version": "0.8.1",
-  "description": "Let AI agents read and edit HTML files on hyperclay.com from the command line or as an MCP server",
+  "description": "CLI and MCP server for AI agents editing HTML file apps and sites on Hyperclay.",
   "type": "module",
   "bin": {
     "claycli": "bin/claycli.js"
