@@ -726,6 +726,45 @@ test('domainStatus reads the domains route of a document', async () => {
   });
 });
 
+test('shareStatus reads the share-links route of a document, and createShareLink posts the mode with no If-Match', async () => {
+  await withServer(async (server) => {
+    server.answer(200, {
+      address: 'https://augustatools.com/job-pages-indexing',
+      visibility: 'private',
+      links: { view: null, edit: { mode: 'edit', url: 'https://augustatools.com/job-pages-indexing?token=t1', createdAt: '2026-12-02T15:04:05.000Z' } },
+    });
+
+    const status = await client(server).shareStatus('7');
+    assert.deepEqual(status.links, {
+      view: null,
+      edit: { mode: 'edit', url: 'https://augustatools.com/job-pages-indexing?token=t1', createdAt: '2026-12-02T15:04:05.000Z' },
+    });
+
+    const read = server.state.requests.at(-1);
+    assert.equal(read.method, 'GET');
+    assert.equal(new URL(read.url, 'http://localhost').pathname, '/_/agent/v1/documents/7/share-links');
+
+    server.answer(200, {
+      link: { mode: 'edit', url: 'https://augustatools.com/job-pages-indexing?token=t2', createdAt: '2026-12-02T15:04:05.000Z' },
+      created: true,
+      visibility: 'private',
+      warnings: [],
+    });
+    const created = await client(server).createShareLink('7', 'edit');
+    assert.equal(created.link.url, 'https://augustatools.com/job-pages-indexing?token=t2');
+
+    const written = server.state.requests.at(-1);
+    assert.equal(written.method, 'POST');
+    assert.equal(new URL(written.url, 'http://localhost').pathname, '/_/agent/v1/documents/7/share-links');
+    assert.equal(written.body, JSON.stringify({ mode: 'edit' }));
+    assert.equal(written.headers['if-match'], undefined);
+
+    server.answer(200, { created: true, visibility: 'private', warnings: [] });
+    await assert.rejects(client(server).createShareLink('7', 'view'),
+      (error) => error.code === 'outcome-unknown');
+  });
+});
+
 test('a refused not-a-site-folder becomes its code with the new hint', async () => {
   await withServer(async (server) => {
     server.answer(409, { error: { code: 'not-a-site-folder', message: 'This folder has no site.json.' } });
@@ -754,10 +793,33 @@ test('a refused subdomain becomes its code with a hint', async () => {
   });
 });
 
+test('a file search by a pasted share link sends the address without its token', async () => {
+  const seen = [];
+  const adapter = hyperclayAdapter({
+    async list(query) {
+      seen.push(query);
+      return { documents: [], nextCursor: null };
+    },
+  });
+  await adapter.list({ where: 'https://david.hyperclay.com/notes.html?token=secret#top' });
+  assert.equal(seen[0].url, 'https://david.hyperclay.com/notes.html');
+});
+
+test('locate takes the one document the server answers for an address, whichever address it was', async () => {
+  const adapter = hyperclayAdapter({
+    async list() {
+      return { documents: [{ id: '5', url: 'https://acct.hyperclay.com/demos/maya/notes.html', publicUrl: 'https://maya.com/notes' }], nextCursor: null };
+    },
+  });
+  const found = await adapter.locate({ url: 'https://maya.hyperclay.com/notes' });
+  assert.equal(found.id, '5');
+});
+
 test('locate takes only the document whose URL matches', async () => {
   const listed = [
     { id: '7', url: 'https://hyperclay.com/d/budget.html' },
     { id: '9', url: 'https://hyperclay.com/d/notes' },
+    { id: '11', url: 'https://acct.hyperclay.com/augusta/job-pages-indexing.html', publicUrl: 'https://augustatools.com/job-pages-indexing' },
   ];
   const adapter = hyperclayAdapter({
     async list() {
@@ -774,6 +836,10 @@ test('locate takes only the document whose URL matches', async () => {
 
   const withSlash = await adapter.locate({ url: 'https://hyperclay.com/d/notes/' });
   assert.equal(withSlash.id, '9');
+
+  // A link copied from the Share dialog names the file by its custom domain.
+  const byDomain = await adapter.locate({ url: 'https://augustatools.com/job-pages-indexing' });
+  assert.equal(byDomain.id, '11');
 
   await assert.rejects(adapter.locate({ url: 'https://hyperclay.com/d/missing.html' }), (error) => {
     assert.equal(error.code, 'not-found');
@@ -835,7 +901,10 @@ test('a server without the feature is refused before any write', async () => {
     const adapter = hyperclayAdapter(client(server));
 
     await assert.rejects(adapter.claimSiteSubdomain('42', 'maya'), (error) => error.code === 'not-supported');
+    await assert.rejects(adapter.shareStatus('7'), (error) => error.code === 'not-supported');
+    await assert.rejects(adapter.createShareLink('7', 'view'), (error) => error.code === 'not-supported');
     assert.ok(!server.state.requests.some((seen) => seen.method === 'POST'));
+    assert.ok(!server.state.requests.some((seen) => new URL(seen.url, 'http://localhost').pathname.includes('/share-links')));
   });
 });
 

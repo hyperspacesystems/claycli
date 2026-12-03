@@ -94,6 +94,12 @@ export function createActions({ adapters, resolve, session = createSession(), re
     return { host: target.host, adapter, id, ref };
   }
 
+  async function shareTargetFor(input) {
+    const target = await targetFor(input);
+    if (!target.adapter.createShareLink) throw new ClayError('host-unavailable', 'Share links live on hyperclay.com only.');
+    return target;
+  }
+
   function given(value) {
     return value !== undefined && value !== null && value !== '';
   }
@@ -371,6 +377,23 @@ export function createActions({ adapters, resolve, session = createSession(), re
       const { host, adapter, id, ref, kind } = await nodeFor(input);
       const result = await adapter.domainStatus(kind, id);
       return { ref, host, domains: result.domains ?? [] };
+    },
+
+    async share_status(input = {}) {
+      refuseReadOnly();
+      const { host, adapter, id, ref } = await shareTargetFor(input);
+      const result = await adapter.shareStatus(id);
+      return { ref, host, address: result.address ?? null, visibility: result.visibility ?? null, links: { view: result.links?.view ?? null, edit: result.links?.edit ?? null } };
+    },
+
+    async create_share_link(input = {}) {
+      refuseReadOnly();
+      if (input.mode !== 'view' && input.mode !== 'edit') {
+        throw new ClayError('invalid-argument', 'Say which link: view or edit.');
+      }
+      const { host, adapter, id, ref } = await shareTargetFor(input);
+      const result = await adapter.createShareLink(id, input.mode);
+      return { ref, host, mode: result.link.mode, url: result.link.url, created: result.created === true, visibility: result.visibility ?? null, warnings: result.warnings ?? [] };
     },
     async create_document(input) {
       refuseReadOnly();

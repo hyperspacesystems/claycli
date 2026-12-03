@@ -54,6 +54,8 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
     listFiles: 0,
     addDomain: 0,
     domainStatus: 0,
+    shareStatus: 0,
+    createShareLink: 0,
     putFile: 0,
     listAllFiles: 0,
   };
@@ -163,6 +165,28 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
     async domainStatus(kind, id) {
       calls.domainStatus += 1;
       return { domains: [{ id: 5, domain: 'maya.example', status: 'pending' }] };
+    },
+    async shareStatus(id) {
+      calls.shareStatus += 1;
+      state.shareStatusId = id;
+      return {
+        address: 'https://augustatools.com/job-pages-indexing',
+        visibility: 'private',
+        links: {
+          view: null,
+          edit: { mode: 'edit', url: 'https://augustatools.com/job-pages-indexing?token=t1', createdAt: '2026-12-02T15:04:05.000Z' },
+        },
+      };
+    },
+    async createShareLink(id, mode) {
+      calls.createShareLink += 1;
+      state.shareLink = { id, mode };
+      return {
+        link: { mode, url: `https://augustatools.com/job-pages-indexing?token=${mode}`, createdAt: '2026-12-02T15:04:05.000Z' },
+        created: true,
+        visibility: 'private',
+        warnings: [{ code: 'checking', message: 'Checking the address.' }],
+      };
     },
     async putFile(filePath, bytes, options = {}) {
       calls.putFile += 1;
@@ -313,6 +337,8 @@ test('read-only mode refuses every write and calls nothing', async () => {
     () => actions.claim_subdomain({ document, subdomain: 'my-tool' }),
     () => actions.claim_subdomain({ site: 'demos/maya', subdomain: 'x' }),
     () => actions.add_domain({ site: 'demos/maya', domain: 'a.example' }),
+    () => actions.share_status({ document: 'hyperclay:1' }),
+    () => actions.create_share_link({ document: 'hyperclay:1', mode: 'view' }),
     () => actions.publish_site({ folder: '.', to: 'x' }),
   ];
 
@@ -401,6 +427,84 @@ test('domain_status answers the domains for a site folder', async () => {
 
   assert.deepEqual(result, { ref: 'hyperclay:42', host: 'hyperclay', domains: [{ id: 5, domain: 'maya.example', status: 'pending' }] });
   assert.equal(fake.calls.domainStatus, 1);
+});
+
+test('create_share_link needs a view or edit mode before any request', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  await assert.rejects(actions.create_share_link({ document: 'hyperclay:1' }), (error) => {
+    assert.equal(error.code, 'invalid-argument');
+    return true;
+  });
+  await assert.rejects(actions.create_share_link({ document: 'hyperclay:1', mode: 'admin' }), (error) => {
+    assert.equal(error.code, 'invalid-argument');
+    return true;
+  });
+
+  assert.equal(fake.calls.createShareLink, 0);
+  assert.equal(fake.calls.locate, 0);
+});
+
+test('create_share_link answers the link it got and whether it was new', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  const result = await actions.create_share_link({ document: 'hyperclay:1', mode: 'edit' });
+
+  assert.deepEqual(result, {
+    ref: 'hyperclay:1',
+    host: 'hyperclay',
+    mode: 'edit',
+    url: 'https://augustatools.com/job-pages-indexing?token=edit',
+    created: true,
+    visibility: 'private',
+    warnings: [{ code: 'checking', message: 'Checking the address.' }],
+  });
+  assert.deepEqual(fake.state.shareLink, { id: '1', mode: 'edit' });
+  assert.equal(fake.calls.createShareLink, 1);
+});
+
+test('share_status answers the address, visibility and the live links', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  const result = await actions.share_status({ document: 'hyperclay:1' });
+
+  assert.deepEqual(result, {
+    ref: 'hyperclay:1',
+    host: 'hyperclay',
+    address: 'https://augustatools.com/job-pages-indexing',
+    visibility: 'private',
+    links: {
+      view: null,
+      edit: { mode: 'edit', url: 'https://augustatools.com/job-pages-indexing?token=t1', createdAt: '2026-12-02T15:04:05.000Z' },
+    },
+  });
+  assert.equal(fake.calls.shareStatus, 1);
+  assert.equal(fake.state.shareStatusId, '1');
+});
+
+test('share links are refused on a local file with host-unavailable', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake, {
+    adapters: {
+      hyperclay: fake.adapter,
+      local: { async locate() { return { id: 'local', ref: 'local:notes.html' }; } },
+    },
+    resolve: async () => ({ host: 'local', ref: 'local:notes.html' }),
+  });
+
+  await assert.rejects(actions.share_status({ document: '/tmp/notes.html' }), (error) => {
+    assert.equal(error.code, 'host-unavailable');
+    return true;
+  });
+  await assert.rejects(actions.create_share_link({ document: '/tmp/notes.html', mode: 'view' }), (error) => {
+    assert.equal(error.code, 'host-unavailable');
+    return true;
+  });
+
+  assert.equal(fake.calls.shareStatus + fake.calls.createShareLink, 0);
 });
 
 test('list_sites and list_files answer what the adapter returns', async () => {

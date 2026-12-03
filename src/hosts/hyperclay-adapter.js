@@ -12,6 +12,16 @@ function sameUrl(left, right) {
   return normalize(left) === normalize(right);
 }
 
+// A pasted share link carries its token in the query; a search needs only the address.
+function withoutQuery(value) {
+  try {
+    const url = new URL(value);
+    return `${url.origin}${url.pathname}`;
+  } catch {
+    return value;
+  }
+}
+
 export function hyperclayAdapter(client) {
   const byUrl = new Map();
 
@@ -20,7 +30,12 @@ export function hyperclayAdapter(client) {
       let found = byUrl.get(target.url);
       if (!found) {
         const listed = await client.list({ url: target.url });
-        const match = (listed?.documents ?? []).find((doc) => sameUrl(doc.url, target.url));
+        // The server answers only the file an address names, by any address that serves it, so a
+        // single answer is the match even when the pasted address is neither `url` nor `publicUrl`.
+        const documents = listed?.documents ?? [];
+        const match = documents.length === 1
+          ? documents[0]
+          : documents.find((doc) => sameUrl(doc.url, target.url) || sameUrl(doc.publicUrl, target.url));
         if (!match) {
           throw new ClayError('not-found', 'No HTML file at that URL that this key can reach.');
         }
@@ -39,7 +54,7 @@ export function hyperclayAdapter(client) {
         throw new ClayError('invalid-argument', 'Do not put an agent key in a file search.');
       }
       if (PLAIN_USERNAME.test(where)) query.account = where;
-      else query.url = where;
+      else query.url = withoutQuery(where);
     }
     const result = await client.list(query);
     const documents = (result?.documents ?? []).map((doc) => ({
@@ -144,6 +159,14 @@ export function hyperclayAdapter(client) {
     async domainStatus(kind, id) {
       await requireFeature('custom-domains');
       return client.domainStatus(kind, id);
+    },
+    async shareStatus(id) {
+      await requireFeature('share-links');
+      return client.shareStatus(id);
+    },
+    async createShareLink(id, mode) {
+      await requireFeature('share-links');
+      return client.createShareLink(id, mode);
     },
     read(id, { ifNoneMatch } = {}) {
       return client.read(id, { ifNoneMatch });

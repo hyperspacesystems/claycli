@@ -86,7 +86,7 @@ async function startServer() {
 
     if (request.method === 'GET' && tail.length === 1 && tail[0] === 'whoami') {
       return json(response, 200, {
-        features: ['sites', 'folder-subdomain', 'custom-domains', 'files', 'file-writes'],
+        features: ['sites', 'folder-subdomain', 'custom-domains', 'files', 'file-writes', 'share-links'],
       });
     }
 
@@ -138,6 +138,25 @@ async function startServer() {
         changed: true,
         warnings: [],
       });
+    }
+
+    if (tail.length === 3 && tail[0] === 'documents' && tail[2] === 'share-links') {
+      if (request.method === 'GET') {
+        return json(response, 200, {
+          address: 'https://augustatools.com/job-pages-indexing',
+          visibility: 'private',
+          links: { view: null, edit: null },
+        });
+      }
+      if (request.method === 'POST') {
+        const parsed = JSON.parse(body || '{}');
+        return json(response, 200, {
+          link: { mode: parsed.mode, url: `https://augustatools.com/job-pages-indexing?token=${parsed.mode}`, createdAt: '2026-12-02T15:04:05.000Z' },
+          created: true,
+          visibility: 'private',
+          warnings: [],
+        });
+      }
     }
 
     if (tail.length === 3 && tail[0] === 'documents' && tail[2] === 'data') {
@@ -378,7 +397,7 @@ test('mcp starts without a key and answers each call with the login hint', async
     try {
       await client.connect(transport);
       const { tools } = await client.listTools();
-      assert.equal(tools.length, 18);
+      assert.equal(tools.length, 20);
 
       const read = await client.callTool({ name: 'read_document', arguments: { document: 'hyperclay:1' } });
       assert.equal(read.isError, true);
@@ -481,6 +500,49 @@ test('domain frob prints the domain usage and exits 1', async () => {
     assert.equal(result.code, 1);
     assert.match(result.stderr, /Usage: claycli domain \(add \(<document> \| --site <site>\) <domain> \[--also-www\] \| status \(<document> \| --site <site>\)\)/);
     assert.equal(state.requests.length, 0);
+  });
+});
+
+test('share status reads the share-links route of the document', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const result = await runCli(['share', 'status', 'hyperclay:123', '--json'], { env: envFor(home, base) });
+
+    assert.equal(result.code, 0, result.stderr);
+    const read = state.requests.filter((entry) => entry.method === 'GET' && entry.url.includes('/share-links')).at(-1);
+    assert.ok(read, 'no share-links read was sent');
+    assert.equal(new URL(read.url, 'http://localhost').pathname, '/_/agent/v1/documents/123/share-links');
+    const parsed = JSON.parse(result.stdout);
+    assert.equal(parsed.address, 'https://augustatools.com/job-pages-indexing');
+    assert.equal(parsed.visibility, 'private');
+    assert.deepEqual(parsed.links, { view: null, edit: null });
+  });
+});
+
+test('share create posts the mode and prints the link', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const result = await runCli(['share', 'create', 'hyperclay:123', 'edit', '--json'], { env: envFor(home, base) });
+
+    assert.equal(result.code, 0, result.stderr);
+    const post = state.requests.filter((entry) => entry.method === 'POST' && entry.url.includes('/share-links')).at(-1);
+    assert.ok(post, 'no share link was asked for');
+    assert.equal(new URL(post.url, 'http://localhost').pathname, '/_/agent/v1/documents/123/share-links');
+    assert.equal(post.body, JSON.stringify({ mode: 'edit' }));
+    const parsed = JSON.parse(result.stdout);
+    assert.equal(parsed.mode, 'edit');
+    assert.equal(parsed.url, 'https://augustatools.com/job-pages-indexing?token=edit');
+    assert.equal(parsed.created, true);
+  });
+});
+
+test('share create without a mode or with an unknown one prints the usage and sends nothing', async () => {
+  await withServer(async ({ base, state, home }) => {
+    for (const args of [['share', 'create', 'hyperclay:123'], ['share', 'create', 'hyperclay:123', 'admin'], ['share']]) {
+      const result = await runCli(args, { env: envFor(home, base) });
+
+      assert.equal(result.code, 1, args.join(' '));
+      assert.match(result.stderr, /Usage: claycli share \(status <document> \| create <document> \(view \| edit\)\)/);
+    }
+    assert.equal(state.requests.filter((entry) => entry.url.includes('/share-links')).length, 0);
   });
 });
 

@@ -289,5 +289,14 @@ export function hyperclayClient({
     domainStatus(kind, id) {
       return request(`/${kind}/${encodeURIComponent(id)}/domains`);
     },
+
+    shareStatus(id) {
+      return request(`/documents/${encodeURIComponent(id)}/share-links`);
+    },
+
+    createShareLink(id, mode) {
+      return etagFreeWrite(`/documents/${encodeURIComponent(id)}/share-links`, { mode },
+        (answer) => typeof answer?.link?.url === 'string');
+    },
   };
 }

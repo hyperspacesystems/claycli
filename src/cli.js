@@ -35,6 +35,8 @@ Usage:
   claycli files <path> [--account <name>] [--cursor <id>]
   claycli domain add (<document> | --site <site>) <domain> [--also-www]
   claycli domain status (<document> | --site <site>)
+  claycli share status <document>
+  claycli share create <document> (view | edit)
   claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--dry-run]
 
 Commands that take a <document> also take --json, --host <host> and --hyperclay-url <url>.
@@ -192,6 +194,7 @@ const COMMAND_USAGE = {
   sites: 'Usage: claycli sites [--account <name>] [--cursor <id>]',
   files: 'Usage: claycli files <path> [--account <name>] [--cursor <id>]',
   domain: 'Usage: claycli domain (add (<document> | --site <site>) <domain> [--also-www] | status (<document> | --site <site>))',
+  share: 'Usage: claycli share (status <document> | create <document> (view | edit))',
   publish: 'Usage: claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--dry-run]',
   mcp: 'Usage: claycli mcp [--read-only] [--hosts <a,b>]',
 };
@@ -546,6 +549,27 @@ async function domainCommand(argv, context) {
   throw usageFailure(usage);
 }
 
+async function shareCommand(argv, context) {
+  const usage = COMMAND_USAGE.share;
+  const [verb, ...rest] = argv;
+  const { flags, positionals } = parseCommandArgv(rest, usage);
+  if (verb === 'status') {
+    requirePositionals(positionals, 1, usage);
+    const actions = await buildForDocument(context, flags);
+    printResult(await actions.share_status(documentInput(positionals, flags)), flags, context);
+    return 0;
+  }
+  if (verb === 'create') {
+    requirePositionals(positionals, 2, usage);
+    const mode = positionals[1];
+    if (mode !== 'view' && mode !== 'edit') throw usageFailure(usage);
+    const actions = await buildForDocument(context, flags);
+    printResult(await actions.create_share_link({ ...documentInput(positionals, flags), mode }), flags, context);
+    return 0;
+  }
+  throw usageFailure(usage);
+}
+
 async function publishCommand(argv, context) {
   const usage = COMMAND_USAGE.publish;
   const { flags, positionals } = parseCommandArgv(argv, usage);
@@ -599,6 +623,7 @@ async function dispatch(argv, context) {
   if (command === 'sites') return sitesCommand(rest, context);
   if (command === 'files') return filesCommand(rest, context);
   if (command === 'domain') return domainCommand(rest, context);
+  if (command === 'share') return shareCommand(rest, context);
   if (command === 'publish') return publishCommand(rest, context);
   context.stderr.write(USAGE);
   return 1;

@@ -193,16 +193,18 @@ const ANNOTATIONS = {
   list_files: { readOnlyHint: true, openWorldHint: false },
   domain_status: { readOnlyHint: true, openWorldHint: false },
   add_domain: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  share_status: { readOnlyHint: true, openWorldHint: false },
+  create_share_link: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   publish_site: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
 };
 
-test('the server lists eighteen tools with their annotations', async () => {
+test('the server lists twenty tools with their annotations', async () => {
   const { actions } = actionsFor();
   const session = await connect({ actions });
   try {
     const { tools } = await session.client.listTools();
 
-    assert.equal(tools.length, 18);
+    assert.equal(tools.length, 20);
     assert.deepEqual(tools.map((tool) => tool.name).sort(), Object.keys(ANNOTATIONS).sort());
     for (const tool of tools) {
       assert.deepEqual(tool.annotations, ANNOTATIONS[tool.name], tool.name);
@@ -231,6 +233,8 @@ test('read-only registers exactly the ten read tools', async () => {
     const { tools } = await session.client.listTools();
     assert.deepEqual(tools.map((tool) => tool.name).sort(), [...READ_TOOLS].sort());
     assert.ok(!tools.some((tool) => tool.name === 'claim_subdomain'));
+    assert.ok(!tools.some((tool) => tool.name === 'share_status'));
+    assert.ok(!tools.some((tool) => tool.name === 'create_share_link'));
   } finally {
     await session.close();
   }
