@@ -45,7 +45,7 @@ claude mcp login hyperclay
 
 Every tool except `publish_site` works on both. `publish_site` requires Clay CLI because the hosted server cannot read local files on your computer.
 
-## The 18 MCP tools
+## The 20 MCP tools
 
 HTML files can be at most 8 MB. Large files are read in pieces: an outline first, then selected parts, with focused edits applied through `edit_document`.
 
@@ -70,7 +70,7 @@ HTML files can be at most 8 MB. Large files are read in pieces: an outline first
 * `read_version` (read only): Content of a saved version.
 * `restore_version`: Restore an earlier version.
 
-### Sites and addresses (6 tools; `list_sites`, `list_files` and `domain_status` are included in `--read-only`)
+### Sites, addresses and sharing (8 tools; `list_sites`, `list_files` and `domain_status` are included in `--read-only`)
 
 * `list_sites` (read only): Site folders the key can reach, with each site's address, home page and page count.
 * `list_files` (read only): Folders, HTML files and other files under a folder.
@@ -78,6 +78,8 @@ HTML files can be at most 8 MB. Large files are read in pieces: an outline first
 * `claim_subdomain`: Give an HTML file or a site folder its public address at `<name>.hyperclay.com`.
 * `add_domain`: Add a custom domain to an HTML file or a site folder, and return the two DNS records to set.
 * `domain_status` (read only): Each custom domain, whether it is active, and the DNS records it needs.
+* `share_status`: Live view link and edit link of an HTML file, if it has them, and the address they use (hidden by `--read-only`).
+* `create_share_link`: Get a `view` or `edit` share link (`mode` required). Returns an existing link unchanged; agents cannot turn a link off.
 
 ## Agent keys and safety
 
@@ -88,13 +90,13 @@ HTML files can be at most 8 MB. Large files are read in pieces: an outline first
 * Saved locally in `~/.config/claycli/credentials.json` (readable only by the owner), never accepted on the command line, and never printed. Set `CLAY_CLI_KEY` in the environment as an alternative.
 * Every write is checked against the version read; concurrent edits cause the write to be refused until the agent reads again.
 * HTML file edits are saved in version history as "Recorded by you through <key name>". Replaced files keep old bytes as a backup.
-* Agents cannot delete, rename, move or share anything, cannot make a private page public, cannot remove a custom domain, and cannot change a subdomain once set.
+* Agents can get a share link. They still cannot delete, rename or move anything, make a private page public, remove a custom domain, change a subdomain once set, or turn a share link off.
 * Saves containing an agent key or OAuth token are refused.
 * Rate limit per key: at most 60 page saves and 300 file writes per minute.
 
 ## Command line usage
 
-An HTML file is `hyperclay:<id>` or its `hyperclay.com` URL. File commands accept `--json`. Without a global install, run `npx -y @panphora/claycli <command>`.
+An HTML file is `hyperclay:<id>`, its `hyperclay.com` URL, `https://hyperclay.com/_/open/<id>`, or its connected custom-domain or site-folder address, with or without `?token=…`. File commands accept `--json`. Without a global install, run `npx -y @panphora/claycli <command>`.
 
 ```bash
 claycli list
@@ -104,6 +106,8 @@ claycli edit hyperclay:123 --find 'Draft' --replace 'Final' --if-match <etag>
 claycli create notes/plan.html --file ./plan.html
 claycli versions hyperclay:123
 claycli subdomain hyperclay:123 my-tool
+claycli share status hyperclay:123
+claycli share create hyperclay:123 view
 npx -y @panphora/claycli publish ./maya demos/maya --subdomain maya --dry-run
 ```
 

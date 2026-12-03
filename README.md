@@ -8,7 +8,7 @@ Let AI agents read and edit [Hyperclay](https://hyperclay.com) HTML files and pu
 
 You make an **agent key** in the Hyperclay dashboard (account menu, **Agent keys…**; see [the docs](https://hyperclay.com/docs/agents/)): a named key that can be limited to one team or folder, and to reading, changing content, or full editing. You can revoke it at any time, and **Recent activity** in the Agent keys dialog shows what each key changed. The agent acts as you, with no more access than you have, and every change it makes to an HTML file is kept in the file's version history as "Recorded by you through <key name>", so any change can be restored.
 
-With full editing, a key can also create and replace files and folders (pages, images, CSS and `site.json`), publish a local folder as a site, claim subdomains for HTML files and site folders, and add custom domains and read their status and DNS records. Every change to a file is based on the version the agent read: if it changed in the meantime, the write is refused and the agent is told to read it again, and a replaced file's old bytes are kept as a backup. Agents cannot delete, rename, move or share anything, cannot make a private page public, cannot remove a custom domain, and cannot change a subdomain once it is set.
+With full editing, a key can also create and replace files and folders (pages, images, CSS and `site.json`), publish a local folder as a site, claim subdomains for HTML files and site folders, add custom domains and read their status and DNS records, and read or get share links. Every change to a file is based on the version the agent read: if it changed in the meantime, the write is refused and the agent is told to read it again, and a replaced file's old bytes are kept as a backup. Agents can get a share link. They still cannot delete, rename or move anything, make a private page public, remove a custom domain, change a subdomain once it is set, or turn a share link off.
 
 ## Sign in
 
@@ -43,7 +43,7 @@ Claude Desktop and Cursor (`claude_desktop_config.json` or `.cursor/mcp.json`):
 
 If Node is installed through nvm, use the absolute path to `npx` (`which npx`) as the command.
 
-Options: `mcp --read-only` offers only the reading tools.
+Options: `mcp --read-only` offers only the reading tools and hides both `share_status` and `create_share_link`, because a link lets anyone holding it open the file.
 
 ### Tools
 
@@ -64,6 +64,8 @@ Options: `mcp --read-only` offers only the reading tools.
 | `list_files` | Folders, HTML files and other files under a folder, with an etag for each |
 | `add_domain` | Add a custom domain to an HTML file or a site folder and answer the two DNS records to set. Agents can never remove a domain |
 | `domain_status` | Each custom domain on an HTML file or a site folder, whether it is active, and the DNS records it needs |
+| `share_status` | Live view link and edit link of an HTML file, if it has them, and the address they use |
+| `create_share_link` | Get a `view` or `edit` share link for an HTML file (`mode` required). Returns an existing link unchanged; agents cannot turn a link off |
 | `publish_site` | Upload a local folder as a site. Sends only what changed, never deletes files that exist only on hyperclay.com (lists them as `remoteOnly`), and claims the subdomain last |
 
 Large HTML files (up to 8 MB) are read in pieces: an outline first, then the parts the agent needs, and small changes go through `edit_document`.
@@ -83,6 +85,8 @@ claycli sites [--account <name>] [--cursor <id>]
 claycli files <path> [--account <name>] [--cursor <id>]
 claycli domain add (<document> | --site <site>) <domain> [--also-www]
 claycli domain status (<document> | --site <site>)
+claycli share status <document>
+claycli share create <document> (view | edit)
 claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--dry-run]
 ```
 
@@ -92,7 +96,7 @@ Preview a site publish before sending anything, then run it again without `--dry
 npx -y @panphora/claycli publish ./maya demos/maya --subdomain maya --dry-run
 ```
 
-An HTML file is `hyperclay:<id>` or its hyperclay.com URL. A site folder (a folder holding its own `site.json`) is its path in your account such as `demos/maya`, its address, or `hyperclay:<folder id>`. Content changes need `--if-match` with the etag from a read. `publish` sends only what changed, never deletes files that exist only on hyperclay.com, and claims the subdomain last. Add `--json` to any command for machine-readable output.
+An HTML file is `hyperclay:<id>`, its `hyperclay.com` URL, the dashboard's `https://hyperclay.com/_/open/<id>` link, or its connected custom-domain or site-folder address, with or without `?token=…`. A pasted share link's token is never sent to the server in the lookup. A site folder (a folder holding its own `site.json`) is its path in your account such as `demos/maya`, its address, or `hyperclay:<folder id>`. Content changes need `--if-match` with the etag from a read. `publish` sends only what changed, never deletes files that exist only on hyperclay.com, and claims the subdomain last. Add `--json` to any command for machine-readable output.
 
 Exit codes: `0` done, `1` refused or failed, `2` the file changed since it was read (the current etag is printed), `3` the host is not reachable, `4` not signed in, or the key is malformed, revoked or expired, `5` the host may or may not have saved the write (read the file before trying again).
 

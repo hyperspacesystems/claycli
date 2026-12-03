@@ -107,7 +107,7 @@ claude mcp login hyperclay</code></pre>
         <div class="section-intro">
           <h2 id="tools-heading">What an agent can do</h2>
           <div class="section-text">
-            <p>Your agent can inspect an HTML file in pieces, update exact text or structured data, restore an earlier save, or publish a local folder to its own address. Clay CLI provides 18 tools, and 10 of them only read.</p>
+            <p>Your agent can inspect an HTML file in pieces, update exact text or structured data, restore an earlier save, get a share link, or publish a local folder to its own address. Clay CLI provides 20 tools, and <code>--read-only</code> offers only the 10 reading tools.</p>
             <p>HTML files can be at most 8 MB. Large files are read in pieces: an outline first, then the parts the agent selects, and small changes go through <code>edit_document</code>.</p>
           </div>
         </div>
@@ -193,8 +193,8 @@ claude mcp login hyperclay</code></pre>
 
             <div class="tool-group">
               <div class="tool-group-head">
-                <h3>Sites and addresses</h3>
-                <p class="tool-group-count"><span class="count-num">6</span> tools</p>
+                <h3>Sites, addresses and sharing</h3>
+                <p class="tool-group-count"><span class="count-num">8</span> tools</p>
               </div>
               <dl class="tool-list">
                 <div class="tool-row">
@@ -220,6 +220,14 @@ claude mcp login hyperclay</code></pre>
                 <div class="tool-row">
                   <dt><code>domain_status</code> <span class="tag-read">read only</span></dt>
                   <dd>Check each custom domain, whether it is active, and the DNS records it needs.</dd>
+                </div>
+                <div class="tool-row">
+                  <dt><code>share_status</code></dt>
+                  <dd>Show the live view link and edit link of an HTML file, if it has them, and the address they use.</dd>
+                </div>
+                <div class="tool-row">
+                  <dt><code>create_share_link</code></dt>
+                  <dd>Get a <code>view</code> or <code>edit</code> share link for an HTML file. Returns an existing link unchanged.</dd>
                 </div>
               </dl>
             </div>
@@ -255,7 +263,7 @@ claude mcp login hyperclay</code></pre>
               <li>Every write is based on the version the agent read. If the file changed in the meantime, the write is refused and the agent is told to read it again.</li>
               <li>Every change to an HTML file is kept in version history as "Recorded by you through &lt;key name&gt;", so any change can be restored.</li>
               <li>When an agent replaces a file, the old bytes are kept as a backup.</li>
-              <li>Agents cannot delete, rename, move or share anything. They cannot make a private page public, cannot remove a custom domain, and cannot change a subdomain once it is set.</li>
+              <li>Agents can get a share link. They still cannot delete, rename or move anything, make a private page public, remove a custom domain, change a subdomain once it is set, or turn a share link off.</li>
               <li>A save that contains an agent key or an OAuth token is refused.</li>
               <li>Each key can make at most 60 page saves and 300 file writes a minute, so an agent stuck in a loop cannot fill the history.</li>
             </ul>
@@ -284,10 +292,12 @@ claycli edit hyperclay:123 --find 'Draft' --replace 'Final' --if-match &lt;etag&
 claycli create notes/plan.html --file ./plan.html
 claycli versions hyperclay:123
 claycli subdomain hyperclay:123 my-tool
+claycli share status hyperclay:123
+claycli share create hyperclay:123 view
 npx -y @panphora/claycli publish ./maya demos/maya --subdomain maya --dry-run</code></pre>
         </div>
 
-        <p class="cli-notes">An HTML file is <code>hyperclay:&lt;id&gt;</code> or its <code>hyperclay.com</code> URL. File commands take <code>--json</code>. Without a global install, each command also runs as <code>npx -y @panphora/claycli &lt;command&gt;</code>.</p>
+        <p class="cli-notes">An HTML file is <code>hyperclay:&lt;id&gt;</code>, its <code>hyperclay.com</code> URL, <code>https://hyperclay.com/_/open/&lt;id&gt;</code>, or its connected custom-domain or site-folder address, with or without <code>?token=…</code>. File commands take <code>--json</code>. Without a global install, each command also runs as <code>npx -y @panphora/claycli &lt;command&gt;</code>.</p>
       </div>
     </section>
 

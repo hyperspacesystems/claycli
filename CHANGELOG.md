@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.0] - 2026-12-02
+
+### Added
+- Read an HTML file's live view link and edit link, or get one, with `claycli share status <document>`, `claycli share create <document> (view | edit)`, `share_status` and `create_share_link` (`mode`: `view` or `edit`). An existing link is returned unchanged, and agents cannot turn a link off. Both require an edit-access key and are hidden by `claycli mcp --read-only`.
+- `claycli read <address>` and every command or tool that takes a `<document>` accept the HTML file's connected custom-domain address, its site folder's connected custom-domain or Hyperclay subdomain address, and `https://hyperclay.com/_/open/<id>`, with or without `?token=…`.
+
+### Fixed
+- Passing a pasted share link to a command or tool no longer sends its token to the server in the lookup.
+
 ## [0.8.1] - 2026-11-28
 
 ### Changed
