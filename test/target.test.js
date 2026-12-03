@@ -114,6 +114,19 @@ test('hyperclay ids and hyperclay.com URLs resolve to hyperclay', async (t) => {
   });
   assert.equal(byUrl.host, 'hyperclay');
   assert.equal(byUrl.url, 'https://david.hyperclay.com/notes.html');
+
+
+  // A pasted share link: the token stays out of the lookup, and the address still resolves.
+  const byShareLink = await resolveTarget('https://david.hyperclay.com/notes.html?token=secret#top', {
+    cwd: home,
+    env,
+    platform,
+    discovered: found,
+  });
+  assert.equal(byShareLink.url, 'https://david.hyperclay.com/notes.html');
+
+  const byOpenLink = await resolveTarget('https://hyperclay.com/_/open/42?tools=1', { cwd: home, env, platform, discovered: found });
+  assert.deepEqual(byOpenLink, { host: 'hyperclay', id: '42', ref: 'hyperclay:42' });
 });
 
 test('loopback URLs go to the app serving that port', async (t) => {

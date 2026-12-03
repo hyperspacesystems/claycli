@@ -6,6 +6,7 @@ import { createActions } from './actions.js';
 import { ClayError } from './errors.js';
 import { hyperclayAdapter } from './hosts/hyperclay-adapter.js';
 import { hyperclayClient } from './hosts/hyperclay.js';
+import { hyperclayUrlTarget } from './target.js';
 import { HOSTED_INSTRUCTIONS, hostedTools, registerTools } from './tools.js';
 
 const require = createRequire(import.meta.url);
@@ -26,7 +27,7 @@ export async function hostedResolve(document, { host } = {}) {
   } catch {
     url = null;
   }
-  if (url && url.protocol === 'https:') return { host: 'hyperclay', url: reference };
+  if (url && url.protocol === 'https:') return hyperclayUrlTarget(url);
   throw new ClayError('not-found', 'Give an HTML file as hyperclay:<id> or its https:// address.', {
     hint: 'list_documents shows the id of every HTML file you can reach.',
   });

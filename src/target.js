@@ -159,6 +159,15 @@ function loopbackTarget(url, found, roots, hostOverride, env) {
   throw hostUnavailable(port);
 }
 
+// A hyperclay.com address someone pasted. The dashboard's `/_/open/<id>` (the "Edit with your
+// agent" prompt) already names the file. A share link carries its token in the query; the lookup
+// needs only the address, and the token must never travel to the server inside a lookup query.
+export function hyperclayUrlTarget(url) {
+  const open = /^\/_\/open\/(\d+)\/?$/.exec(url.pathname);
+  if (open) return { host: 'hyperclay', id: open[1], ref: `hyperclay:${open[1]}` };
+  return { host: 'hyperclay', url: `${url.origin}${url.pathname}` };
+}
+
 export async function resolveTarget(
   document,
   { cwd = process.cwd(), env = process.env, platform = process.platform, discovered, hostOverride = null } = {},
@@ -188,7 +197,7 @@ export async function resolveTarget(
     if (url) {
       if (!isLoopback(url.hostname)) {
         if (hostOverride && hostOverride !== 'hyperclay') throw ambiguousTarget(reference, hostOverride);
-        return { host: 'hyperclay', url: reference };
+        return hyperclayUrlTarget(url);
       }
       return loopbackTarget(url, found, roots, hostOverride, env);
     }

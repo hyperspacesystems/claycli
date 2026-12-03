@@ -116,7 +116,7 @@ test('hostedTools offers every stdio tool but publish_site, with no host and a r
   const hosted = hostedTools();
 
   assert.deepEqual(hosted.map((tool) => tool.name), names.filter((name) => name !== 'publish_site'));
-  assert.equal(hosted.length, 17);
+  assert.equal(hosted.length, 19);
 
   for (const tool of hosted) {
     assert.ok(!('host' in tool.inputSchema), tool.name);
@@ -137,6 +137,11 @@ test('hostedTools offers only the tools allow() accepts, and never publish_site'
 
 test('hostedResolve takes only hyperclay ids and https addresses', async () => {
   assert.deepEqual(await hostedResolve('hyperclay:12'), { host: 'hyperclay', id: '12', ref: 'hyperclay:12' });
+  // A pasted share link keeps its token out of the lookup, and the dashboard's open link names the id.
+  assert.deepEqual(await hostedResolve('https://augustatools.com/job-pages-indexing?token=secret'), {
+    host: 'hyperclay', url: 'https://augustatools.com/job-pages-indexing',
+  });
+  assert.deepEqual(await hostedResolve('https://hyperclay.com/_/open/42'), { host: 'hyperclay', id: '42', ref: 'hyperclay:42' });
   assert.deepEqual(await hostedResolve('https://david.hyperclay.com/notes.html'), {
     host: 'hyperclay',
     url: 'https://david.hyperclay.com/notes.html',
@@ -174,7 +179,7 @@ test('the hosted server answers listTools and read_document over real HTTP with 
     listed.tools.map((tool) => tool.name),
     TOOLS.map((tool) => tool.name).filter((name) => name !== 'publish_site'),
   );
-  assert.equal(listed.tools.length, 17);
+  assert.equal(listed.tools.length, 19);
 
   const read = await client.callTool({ name: 'read_document', arguments: { document: 'hyperclay:7' } });
   assert.equal(read.isError, undefined);
