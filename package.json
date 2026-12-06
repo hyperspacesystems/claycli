@@ -19,7 +19,7 @@
   ],
   "scripts": {
     "test": "node --test",
-    "deploy": "node scripts/publish-old-name.mjs && wrangler deploy && git rev-parse HEAD > .deploy"
+    "deploy": "node scripts/publish-old-name.mjs && git rev-parse HEAD > .deploy"
   },
   "engines": {
     "node": ">=20.18.1"
