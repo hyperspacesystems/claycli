@@ -40,6 +40,10 @@ Usage:
   claycli comments list (<document> | --site <site>) [--status <status>] [--thread <name>] [--after <id>]
   claycli comments (approve | reject | restore | delete) <document> <id...>
   claycli comments reply <document> <id> --body <text>
+  claycli newsletter (status | issues) (<document> | --site <site>)
+  claycli newsletter (show | test) (<document> | --site <site>) <issue>
+  claycli newsletter draft (<document> | --site <site>) [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->] [--from-page <document>]
+  claycli newsletter update (<document> | --site <site>) <issue> --version <n> [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->]
   claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--dry-run]
 
 Commands that take a <document> also take --json, --host <host> and --hyperclay-url <url>.
@@ -199,6 +203,7 @@ const COMMAND_USAGE = {
   domain: 'Usage: claycli domain (add (<document> | --site <site>) <domain> [--also-www] | status (<document> | --site <site>))',
   share: 'Usage: claycli share (status <document> | create <document> (view | edit))',
   comments: 'Usage: claycli comments (list (<document> | --site <site>) [--status <status>] [--thread <name>] [--after <id>] [--limit <n>] | (approve | reject | restore | delete) <document> <id...> | reply <document> <id> --body <text>)',
+  newsletter: 'Usage: claycli newsletter ((status | issues) (<document> | --site <site>) | (show | test) (<document> | --site <site>) <issue> | draft (<document> | --site <site>) [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->] [--from-page <document>] | update (<document> | --site <site>) <issue> --version <n> [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->])',
   publish: 'Usage: claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--dry-run]',
   mcp: 'Usage: claycli mcp [--read-only] [--hosts <a,b>]',
 };
@@ -229,6 +234,11 @@ const FLAG_NAMES = {
   '--thread': 'thread',
   '--after': 'after',
   '--body': 'body',
+  '--subject': 'subject',
+  '--preheader': 'preheader',
+  '--format': 'format',
+  '--from-page': 'fromPage',
+  '--version': 'version',
 };
 
 const BOOLEAN_FLAGS = {
@@ -606,6 +616,36 @@ async function commentsCommand(argv, context) {
   throw usageFailure(usage);
 }
 
+const NEWSLETTER_WORDS = { status: 0, issues: 0, show: 1, test: 1, draft: 0, update: 1 };
+
+async function newsletterCommand(argv, context) {
+  const usage = COMMAND_USAGE.newsletter;
+  const [verb, ...rest] = argv;
+  const wordsAfter = NEWSLETTER_WORDS[verb];
+  if (wordsAfter === undefined) throw usageFailure(usage);
+  const { flags, positionals } = parseCommandArgv(rest, usage);
+  const { input, words } = nodeInput(positionals, flags, usage, wordsAfter);
+  if (words.length !== wordsAfter) throw usageFailure(usage);
+  if (wordsAfter === 1) input.issueId = words[0];
+  if (verb === 'draft' || verb === 'update') {
+    for (const name of ['subject', 'preheader', 'format']) if (flags[name] !== undefined) input[name] = flags[name];
+    if (flags.file !== undefined) input.source = await readInput(flags.file, context);
+  }
+  if (verb === 'draft' && flags.fromPage !== undefined) input.fromPage = flags.fromPage;
+  if (verb === 'update') input.version = parseWholeNumber(flags.version, usage);
+  const actions = await buildForDocument(context, flags);
+  const run = {
+    status: () => actions.newsletter_status(input),
+    issues: () => actions.list_newsletter_issues(input),
+    show: () => actions.read_newsletter_issue(input),
+    test: () => actions.send_newsletter_test(input),
+    draft: () => actions.create_newsletter_draft(input),
+    update: () => actions.update_newsletter_draft(input),
+  }[verb];
+  printResult(await run(), flags, context);
+  return 0;
+}
+
 async function publishCommand(argv, context) {
   const usage = COMMAND_USAGE.publish;
   const { flags, positionals } = parseCommandArgv(argv, usage);
@@ -661,6 +701,7 @@ async function dispatch(argv, context) {
   if (command === 'domain') return domainCommand(rest, context);
   if (command === 'share') return shareCommand(rest, context);
   if (command === 'comments') return commentsCommand(rest, context);
+  if (command === 'newsletter') return newsletterCommand(rest, context);
   if (command === 'publish') return publishCommand(rest, context);
   context.stderr.write(USAGE);
   return 1;

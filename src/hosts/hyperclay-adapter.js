@@ -180,6 +180,30 @@ export function hyperclayAdapter(client) {
       await requireFeature('public-comments');
       return client.replyToComment(id, commentId, body);
     },
+    async newsletter(kind, id) {
+      await requireFeature('newsletters');
+      return client.newsletter(kind, id);
+    },
+    async listNewsletterIssues(kind, id) {
+      await requireFeature('newsletters');
+      return client.listNewsletterIssues(kind, id);
+    },
+    async readNewsletterIssue(kind, id, issueId) {
+      await requireFeature('newsletters');
+      return client.readNewsletterIssue(kind, id, issueId);
+    },
+    async createNewsletterDraft(kind, id, fields) {
+      await requireFeature('newsletters');
+      return client.createNewsletterDraft(kind, id, fields);
+    },
+    async updateNewsletterDraft(kind, id, issueId, fields) {
+      await requireFeature('newsletters');
+      return client.updateNewsletterDraft(kind, id, issueId, fields);
+    },
+    async sendNewsletterTest(kind, id, issueId) {
+      await requireFeature('newsletters');
+      return client.sendNewsletterTest(kind, id, issueId);
+    },
     read(id, { ifNoneMatch } = {}) {
       return client.read(id, { ifNoneMatch });
     },

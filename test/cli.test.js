@@ -86,7 +86,7 @@ async function startServer() {
 
     if (request.method === 'GET' && tail.length === 1 && tail[0] === 'whoami') {
       return json(response, 200, {
-        features: ['sites', 'folder-subdomain', 'custom-domains', 'files', 'file-writes', 'share-links', 'public-comments'],
+        features: ['sites', 'folder-subdomain', 'custom-domains', 'files', 'file-writes', 'share-links', 'public-comments', 'newsletters'],
       });
     }
 
@@ -191,6 +191,35 @@ async function startServer() {
         state.dataEtag = 'D2';
         return json(response, 200, { etag: state.dataEtag, changed: true, data: state.data });
       }
+    }
+
+    if (tail.length === 3 && tail[2] === 'newsletter' && request.method === 'GET') {
+      return json(response, 200, { newsletter: { name: 'Notes', confirmed: 2, pending: 1 } });
+    }
+
+    if (tail.length === 4 && tail[2] === 'newsletter' && tail[3] === 'issues') {
+      if (request.method === 'GET') {
+        return json(response, 200, { issues: [{ id: 9, subject: 'Hello', status: 'draft', version: 1 }] });
+      }
+      if (request.method === 'POST') {
+        const parsed = JSON.parse(body || '{}');
+        return json(response, 200, { issue: { id: 10, status: 'draft', version: 1, ...parsed }, operationId: parsed.operationId });
+      }
+    }
+
+    if (tail.length === 5 && tail[2] === 'newsletter' && tail[3] === 'issues') {
+      if (request.method === 'GET') {
+        return json(response, 200, { issue: { id: Number(tail[4]), subject: 'Hello', version: 1, source: '# Hello' } });
+      }
+      if (request.method === 'POST') {
+        const parsed = JSON.parse(body || '{}');
+        return json(response, 200, { issue: { id: Number(tail[4]), status: 'draft', ...parsed }, operationId: parsed.operationId });
+      }
+    }
+
+    if (tail.length === 6 && tail[2] === 'newsletter' && tail[3] === 'issues' && tail[5] === 'test' && request.method === 'POST') {
+      const parsed = JSON.parse(body || '{}');
+      return json(response, 200, { sent: true, operationId: parsed.operationId });
     }
 
     return json(response, 404, { error: { code: 'not-found', message: 'No route.' } });
@@ -414,7 +443,7 @@ test('mcp starts without a key and answers each call with the login hint', async
     try {
       await client.connect(transport);
       const { tools } = await client.listTools();
-      assert.equal(tools.length, 23);
+      assert.equal(tools.length, 29);
 
       const read = await client.callTool({ name: 'read_document', arguments: { document: 'hyperclay:1' } });
       assert.equal(read.isError, true);
@@ -617,6 +646,57 @@ test('comments reply keeps the comment id after the document, and without --body
     assert.equal(missing.code, 1);
     assert.match(missing.stderr, /Usage: claycli comments/);
     assert.equal(state.requests.filter((entry) => entry.method === 'POST').length, 1);
+  });
+});
+
+test('newsletter draft --site reads the source from --file -', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const result = await runCli(
+      ['newsletter', 'draft', '--site', 'demos/maya', '--subject', 'Hello', '--preheader', 'A look inside', '--file', '-', '--json'],
+      { env: envFor(home, base), input: '# Hello' },
+    );
+
+    assert.equal(result.code, 0, result.stderr);
+    const post = state.requests.filter((entry) => entry.method === 'POST' && entry.url.includes('/newsletter/issues')).at(-1);
+    assert.ok(post, 'no newsletter draft post was sent');
+    assert.equal(new URL(post.url, 'http://localhost').pathname, '/_/agent/v1/sites/42/newsletter/issues');
+    const parsed = JSON.parse(post.body);
+    assert.equal(parsed.subject, 'Hello');
+    assert.equal(parsed.preheader, 'A look inside');
+    assert.equal(parsed.source, '# Hello');
+    assert.equal(JSON.parse(result.stdout).issue.source, '# Hello');
+  });
+});
+
+test('newsletter update without --version prints usage', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const result = await runCli(['newsletter', 'update', 'hyperclay:123', '9', '--subject', 'Hello'], { env: envFor(home, base) });
+
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /Usage: claycli newsletter/);
+    assert.equal(state.requests.filter((entry) => entry.method === 'POST').length, 0);
+  });
+});
+
+test('newsletter show keeps the issue id after the site', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const result = await runCli(['newsletter', 'show', '--site', 'demos/maya', '9', '--json'], { env: envFor(home, base) });
+
+    assert.equal(result.code, 0, result.stderr);
+    const read = state.requests.filter((entry) => entry.method === 'GET' && entry.url.includes('/newsletter/issues')).at(-1);
+    assert.ok(read, 'no newsletter issue read was sent');
+    assert.equal(new URL(read.url, 'http://localhost').pathname, '/_/agent/v1/sites/42/newsletter/issues/9');
+    assert.equal(JSON.parse(result.stdout).issue.id, 9);
+
+    const byDocument = await runCli(['newsletter', 'show', 'hyperclay:123', '9', '--json'], { env: envFor(home, base) });
+
+    assert.equal(byDocument.code, 0, byDocument.stderr);
+    const fromPage = state.requests.filter((entry) => entry.method === 'GET' && entry.url.includes('/newsletter/issues')).at(-1);
+    assert.equal(new URL(fromPage.url, 'http://localhost').pathname, '/_/agent/v1/documents/123/newsletter/issues/9');
+    assert.equal(JSON.parse(byDocument.stdout).issue.id, 9);
+
+    const missing = await runCli(['newsletter', 'show', 'hyperclay:123', '--json'], { env: envFor(home, base) });
+    assert.equal(missing.code, 1);
   });
 });
 

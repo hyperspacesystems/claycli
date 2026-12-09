@@ -104,6 +104,19 @@ export function createActions({ adapters, resolve, session = createSession(), re
     if (!adapter.listComments) throw new ClayError('host-unavailable', 'Public comments live on hyperclay.com only.');
   }
 
+  function requireNewsletters(adapter) {
+    if (!adapter.newsletter) throw new ClayError('host-unavailable', 'Site newsletters live on hyperclay.com only.');
+  }
+
+  // Only the fields a draft has. Anything else (a status, an audience) is never sent: agents write
+  // drafts, and only a person in the dashboard sends an issue.
+  async function draftFields(input) {
+    const fields = {};
+    for (const name of ['subject', 'preheader', 'format', 'source', 'slug']) if (input[name] !== undefined) fields[name] = input[name];
+    if (given(input.fromPage)) fields.fromPageNodeId = Number((await targetFor({ document: input.fromPage, host: input.host })).id);
+    return fields;
+  }
+
   function given(value) {
     return value !== undefined && value !== null && value !== '';
   }
@@ -427,6 +440,55 @@ export function createActions({ adapters, resolve, session = createSession(), re
       requireComments(adapter);
       const result = await adapter.replyToComment(id, String(input.commentId), input.body);
       return { ref, host, comment: result.comment };
+    },
+
+    async newsletter_status(input = {}) {
+      const { host, adapter, id, ref, kind } = await nodeFor(input);
+      requireNewsletters(adapter);
+      const result = await adapter.newsletter(kind, id);
+      return { ref, host, newsletter: result.newsletter ?? null };
+    },
+
+    async list_newsletter_issues(input = {}) {
+      const { host, adapter, id, ref, kind } = await nodeFor(input);
+      requireNewsletters(adapter);
+      const result = await adapter.listNewsletterIssues(kind, id);
+      return { ref, host, issues: result.issues ?? [] };
+    },
+
+    async read_newsletter_issue(input = {}) {
+      const { host, adapter, id, ref, kind } = await nodeFor(input);
+      requireNewsletters(adapter);
+      const result = await adapter.readNewsletterIssue(kind, id, String(input.issueId));
+      return { ref, host, issue: result.issue };
+    },
+
+    async create_newsletter_draft(input = {}) {
+      refuseReadOnly();
+      const { host, adapter, id, ref, kind } = await nodeFor(input);
+      requireNewsletters(adapter);
+      const result = await adapter.createNewsletterDraft(kind, id, await draftFields(input));
+      return { ref, host, issue: result.issue };
+    },
+
+    async update_newsletter_draft(input = {}) {
+      refuseReadOnly();
+      if (!Number.isSafeInteger(input.version)) {
+        throw new ClayError('invalid-argument', 'Pass the draft\'s current `version`, as read_newsletter_issue returned it.');
+      }
+      const { host, adapter, id, ref, kind } = await nodeFor(input);
+      requireNewsletters(adapter);
+      const fields = await draftFields({ ...input, fromPage: undefined });
+      const result = await adapter.updateNewsletterDraft(kind, id, String(input.issueId), { ...fields, version: input.version });
+      return { ref, host, issue: result.issue };
+    },
+
+    async send_newsletter_test(input = {}) {
+      refuseReadOnly();
+      const { host, adapter, id, ref, kind } = await nodeFor(input);
+      requireNewsletters(adapter);
+      await adapter.sendNewsletterTest(kind, id, String(input.issueId));
+      return { ref, host, sent: true };
     },
     async create_document(input) {
       refuseReadOnly();

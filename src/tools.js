@@ -310,6 +310,83 @@ const TOOLS = [
     read: false,
   },
   {
+    name: 'newsletter_status',
+    title: 'Show a site newsletter',
+    description:
+      'Show the newsletter for a site folder, or for the site an HTML file belongs to, on hyperclay.com: its name, sender, sending domain and verification status, and counts of subscribers who are confirmed, waiting to confirm, unsubscribed, bounced, or marked it as spam. Never lists subscriber email addresses. Returns newsletter: null when the site has none; only the owner can start one, from the dashboard.',
+    inputSchema: { document: document.optional(), site: site.optional(), account, host },
+    annotations: READ,
+    read: true,
+  },
+  {
+    name: 'list_newsletter_issues',
+    title: 'List newsletter issues',
+    description:
+      'List the issues of a site newsletter on hyperclay.com, newest first, including each issue\'s subject, status (draft, queued, sending, paused, sent, failed, or canceled), version, and delivery counts once sent.',
+    inputSchema: { document: document.optional(), site: site.optional(), account, host },
+    annotations: READ,
+    read: true,
+  },
+  {
+    name: 'read_newsletter_issue',
+    title: 'Read a newsletter issue',
+    description:
+      'Read one newsletter issue on hyperclay.com: subject, preview line, format, source, and version, plus for a draft the rendered HTML and plain-text email subscribers would receive.',
+    inputSchema: { document: document.optional(), site: site.optional(), account, host, issueId: id },
+    annotations: READ,
+    read: true,
+  },
+  {
+    name: 'create_newsletter_draft',
+    title: 'Draft a newsletter issue',
+    description:
+      'Create a draft issue for a site newsletter on hyperclay.com in Markdown (the default) or HTML, or start one from an HTML file in the same site with fromPage. Agents never broadcast issues: only the owner can send an issue, from the dashboard. Use send_newsletter_test to email the owner a test copy.',
+    inputSchema: {
+      document: document.optional(),
+      site: site.optional(),
+      account,
+      host,
+      subject: z.string().max(200).optional(),
+      preheader: z.string().max(200).optional().describe('The preview line inboxes show after the subject'),
+      format: z.enum(['markdown', 'html']).optional(),
+      source: z.string().max(400000).optional(),
+      slug: z.string().max(80).optional().describe('Lowercase letters, digits and dashes; made from the subject when omitted'),
+      fromPage: document.optional().describe('An HTML file in the same site to start the draft from'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    read: false,
+  },
+  {
+    name: 'update_newsletter_draft',
+    title: 'Edit a newsletter draft',
+    description:
+      'Update a draft issue\'s subject, preview line, format, source, or slug. Pass the version returned by read_newsletter_issue; if the draft changed since then, the edit is refused with version-conflict so you can read it again first. Only drafts can be edited, and only the owner can send an issue, from the dashboard.',
+    inputSchema: {
+      document: document.optional(),
+      site: site.optional(),
+      account,
+      host,
+      issueId: id,
+      version: z.number().int().min(1),
+      subject: z.string().max(200).optional(),
+      preheader: z.string().max(200).nullable().optional(),
+      format: z.enum(['markdown', 'html']).optional(),
+      source: z.string().max(400000).optional(),
+      slug: z.string().max(80).optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    read: false,
+  },
+  {
+    name: 'send_newsletter_test',
+    title: 'Email a test of a newsletter issue',
+    description:
+      'Email one test copy of an issue, with [TEST] in the subject, to the account owner who pays for the plan. Requires a verified sending domain and allows at most 10 test emails per hour per key. Test emails never reach subscribers; only the owner can send an issue, from the dashboard.',
+    inputSchema: { document: document.optional(), site: site.optional(), account, host, issueId: id },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    read: false,
+  },
+  {
     name: 'publish_site',
     title: 'Publish a folder as a site',
     description:

@@ -8,7 +8,7 @@ Let AI agents read and edit [Hyperclay](https://hyperclay.com) HTML files and pu
 
 You make an **agent key** in the Hyperclay dashboard (account menu, **Agent keys…**; see [the docs](https://hyperclay.com/docs/agents/)): a named key that can be limited to one team or folder, and to reading, changing content, or full editing. You can revoke it at any time, and **Recent activity** in the Agent keys dialog shows what each key changed. The agent acts as you, with no more access than you have, and every change it makes to an HTML file is kept in the file's version history as "Recorded by you through <key name>", so any change can be restored.
 
-With full editing, a key can also create and replace files and folders (pages, images, CSS and `site.json`), publish a local folder as a site, claim subdomains for HTML files and site folders, add custom domains and read their status and DNS records, and read or get share links. Every change to a file is based on the version the agent read: if it changed in the meantime, the write is refused and the agent is told to read it again, and a replaced file's old bytes are kept as a backup. Agents can get a share link. They still cannot delete, rename or move anything, make a private page public, remove a custom domain, change a subdomain once it is set, or turn a share link off.
+With full editing, a key can also create and replace files and folders (pages, images, CSS and `site.json`), publish a local folder as a site, claim subdomains for HTML files and site folders, add custom domains and read their status and DNS records, and read or get share links, read a site newsletter and its issues, write drafts and email the owner a test copy (only the owner can send an issue, from the dashboard). Every change to a file is based on the version the agent read: if it changed in the meantime, the write is refused and the agent is told to read it again, and a replaced file's old bytes are kept as a backup. Agents can get a share link. They still cannot delete, rename or move anything, make a private page public, remove a custom domain, change a subdomain once it is set, or turn a share link off.
 
 ## Sign in
 
@@ -69,6 +69,12 @@ Options: `mcp --read-only` offers only the reading tools and hides both `share_s
 | `list_comments` | Public comments on an HTML file or across a site folder, newest first: status, why a pending one waits, and the commenter's private email. `--status`, `--thread`, `--after` and `--limit` narrow the list |
 | `moderate_comments` | `approve`, `reject`, `restore` or `delete` public comments on one HTML file, by id (`op` and `ids` required) |
 | `reply_to_comment` | Post a public reply, shown with an Author badge, under a comment (`commentId` and `body` required). A reply holding any commenter's email address is refused |
+| `newsletter_status` | A site's newsletter: its name, sender, sending domain and whether that domain is verified, and how many subscribers are confirmed, waiting, unsubscribed, bounced or marked it as spam. Never lists subscriber addresses; `null` when the site has none |
+| `list_newsletter_issues` | The issues of a site newsletter, newest first: subject, status (`draft`, `queued`, `sending`, `paused`, `sent`, `failed` or `canceled`), version, and delivery counts once sent |
+| `read_newsletter_issue` | One newsletter issue: subject, preview line, format, source and version, and for a draft the email subscribers would get, as html and text |
+| `create_newsletter_draft` | Create a draft issue written in Markdown (the default) or HTML, or started from an HTML file in the same site (`fromPage`). An agent never sends an issue |
+| `update_newsletter_draft` | Change a draft's subject, preview line, format, source or slug (`issueId` and `version` required). A draft that changed since you read it is refused with `version-conflict` |
+| `send_newsletter_test` | Email one test copy of an issue, with `[TEST]` in the subject, to the account owner who pays for the plan (`issueId` required). It never reaches subscribers, and at most 10 go out an hour per key |
 | `publish_site` | Upload a local folder as a site. Sends only what changed, never deletes files that exist only on hyperclay.com (lists them as `remoteOnly`), and claims the subdomain last |
 
 Large HTML files (up to 8 MB) are read in pieces: an outline first, then the parts the agent needs, and small changes go through `edit_document`.
@@ -93,6 +99,10 @@ claycli share create <document> (view | edit)
 claycli comments list (<document> | --site <site>) [--status <status>] [--thread <name>] [--after <id>]
 claycli comments (approve | reject | restore | delete) <document> <id...>
 claycli comments reply <document> <id> --body <text>
+claycli newsletter (status | issues) (<document> | --site <site>)
+claycli newsletter (show | test) (<document> | --site <site>) <issue>
+claycli newsletter draft (<document> | --site <site>) [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->] [--from-page <document>]
+claycli newsletter update (<document> | --site <site>) <issue> --version <n> [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->]
 claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--dry-run]
 ```
 

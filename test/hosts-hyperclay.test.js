@@ -815,6 +815,98 @@ test('listComments reads the comments route with the query, and moderateComments
   });
 });
 
+test('newsletter client methods use the newsletter routes, and writes post an operationId', async () => {
+  await withServer(async (server) => {
+    const api = client(server);
+    const paths = () => server.state.requests.map((seen) => `${seen.method} ${new URL(seen.url, 'http://localhost').pathname}`);
+    const last = () => server.state.requests.at(-1);
+
+    server.answer(200, { newsletter: { name: 'Notes', confirmed: 2 } });
+    const status = await api.newsletter('sites', '42');
+    assert.equal(status.newsletter.confirmed, 2);
+    assert.equal(last().method, 'GET');
+    assert.equal(new URL(last().url, 'http://localhost').pathname, '/_/agent/v1/sites/42/newsletter');
+
+    server.answer(200, { issues: [{ id: 9, subject: 'Hello', status: 'draft', version: 1 }] });
+    const issues = await api.listNewsletterIssues('sites', '42');
+    assert.equal(issues.issues[0].subject, 'Hello');
+    assert.equal(new URL(last().url, 'http://localhost').pathname, '/_/agent/v1/sites/42/newsletter/issues');
+
+    server.answer(200, { issue: { id: 9, subject: 'Hello' } });
+    const read = await api.readNewsletterIssue('documents', '7', 9);
+    assert.equal(read.issue.id, 9);
+    assert.equal(new URL(last().url, 'http://localhost').pathname, '/_/agent/v1/documents/7/newsletter/issues/9');
+
+    server.answer(200, { issue: { id: 9, subject: 'Hello' } });
+    const created = await api.createNewsletterDraft('sites', '42', { subject: 'Hello', source: '# Hello' });
+    assert.equal(created.issue.id, 9);
+    const create = last();
+    assert.equal(create.method, 'POST');
+    assert.equal(new URL(create.url, 'http://localhost').pathname, '/_/agent/v1/sites/42/newsletter/issues');
+    assert.equal(create.headers['if-match'], undefined);
+    const createBody = JSON.parse(create.body);
+    assert.equal(createBody.subject, 'Hello');
+    assert.equal(createBody.source, '# Hello');
+    assert.match(createBody.operationId, UUID_PATTERN);
+
+    server.answer(200, { issue: { id: 9, subject: 'Later' } });
+    const updated = await api.updateNewsletterDraft('sites', '42', 9, { subject: 'Later', version: 2 });
+    assert.equal(updated.issue.subject, 'Later');
+    const update = last();
+    assert.equal(update.method, 'POST');
+    assert.equal(new URL(update.url, 'http://localhost').pathname, '/_/agent/v1/sites/42/newsletter/issues/9');
+    assert.equal(update.headers['if-match'], undefined);
+    const updateBody = JSON.parse(update.body);
+    assert.equal(updateBody.subject, 'Later');
+    assert.equal(updateBody.version, 2);
+    assert.match(updateBody.operationId, UUID_PATTERN);
+    assert.notEqual(updateBody.operationId, createBody.operationId);
+
+    server.answer(200, { sent: true });
+    assert.deepEqual(await api.sendNewsletterTest('sites', '42', 9), { sent: true });
+    const test = last();
+    assert.equal(test.method, 'POST');
+    assert.equal(new URL(test.url, 'http://localhost').pathname, '/_/agent/v1/sites/42/newsletter/issues/9/test');
+    assert.equal(test.headers['if-match'], undefined);
+    const testBody = JSON.parse(test.body);
+    assert.match(testBody.operationId, UUID_PATTERN);
+
+    assert.deepEqual(paths().map((path) => path.split(' "')[0]), [
+      'GET /_/agent/v1/sites/42/newsletter',
+      'GET /_/agent/v1/sites/42/newsletter/issues',
+      'GET /_/agent/v1/documents/7/newsletter/issues/9',
+      'POST /_/agent/v1/sites/42/newsletter/issues',
+      'POST /_/agent/v1/sites/42/newsletter/issues/9',
+      'POST /_/agent/v1/sites/42/newsletter/issues/9/test',
+    ]);
+
+    server.answer(200, { sent: true });
+    await assert.rejects(api.updateNewsletterDraft('sites', '42', 9, { subject: 'Lost', version: 3 }),
+      (error) => error.code === 'outcome-unknown');
+    server.answer(200, { issue: {} });
+    await assert.rejects(api.sendNewsletterTest('sites', '42', 9),
+      (error) => error.code === 'outcome-unknown');
+    server.answer(200, { sent: true });
+    await assert.rejects(api.createNewsletterDraft('sites', '42', { subject: 'Lost' }),
+      (error) => error.code === 'outcome-unknown');
+  });
+});
+
+test('the adapter refuses newsletter calls when whoami does not list newsletters', async () => {
+  await withServer(async (server) => {
+    const adapter = hyperclayAdapter(client(server));
+
+    await assert.rejects(adapter.newsletter('sites', '42'), (error) => error.code === 'not-supported');
+    await assert.rejects(adapter.listNewsletterIssues('sites', '42'), (error) => error.code === 'not-supported');
+    await assert.rejects(adapter.readNewsletterIssue('sites', '42', '9'), (error) => error.code === 'not-supported');
+    await assert.rejects(adapter.createNewsletterDraft('sites', '42', { subject: 'Hi' }), (error) => error.code === 'not-supported');
+    await assert.rejects(adapter.updateNewsletterDraft('sites', '42', '9', { subject: 'Hi', version: 2 }), (error) => error.code === 'not-supported');
+    await assert.rejects(adapter.sendNewsletterTest('sites', '42', '9'), (error) => error.code === 'not-supported');
+    assert.ok(!server.state.requests.some((seen) => seen.method === 'POST'));
+    assert.ok(!server.state.requests.some((seen) => new URL(seen.url, 'http://localhost').pathname.includes('/newsletter')));
+  });
+});
+
 test('a refused not-a-site-folder becomes its code with the new hint', async () => {
   await withServer(async (server) => {
     server.answer(409, { error: { code: 'not-a-site-folder', message: 'This folder has no site.json.' } });

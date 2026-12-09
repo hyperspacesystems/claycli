@@ -58,6 +58,12 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
     createShareLink: 0,
     putFile: 0,
     listAllFiles: 0,
+    newsletter: 0,
+    listNewsletterIssues: 0,
+    readNewsletterIssue: 0,
+    createNewsletterDraft: 0,
+    updateNewsletterDraft: 0,
+    sendNewsletterTest: 0,
   };
 
   const adapter = {
@@ -187,6 +193,35 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
         visibility: 'private',
         warnings: [{ code: 'checking', message: 'Checking the address.' }],
       };
+    },
+    async newsletter(kind, id) {
+      calls.newsletter += 1;
+      state.newsletterTarget = { kind, id };
+      return { newsletter: { name: 'Notes', confirmed: 2, pending: 1 } };
+    },
+    async listNewsletterIssues(kind, id) {
+      calls.listNewsletterIssues += 1;
+      return { issues: [{ id: 9, subject: 'Hello', status: 'draft', version: 1 }] };
+    },
+    async readNewsletterIssue(kind, id, issueId) {
+      calls.readNewsletterIssue += 1;
+      state.readIssue = { kind, id, issueId };
+      return { issue: { id: Number(issueId), subject: 'Hello', version: 1 } };
+    },
+    async createNewsletterDraft(kind, id, fields) {
+      calls.createNewsletterDraft += 1;
+      state.newsletterDraft = fields;
+      return { issue: { id: 10, status: 'draft', version: 1, ...fields } };
+    },
+    async updateNewsletterDraft(kind, id, issueId, fields) {
+      calls.updateNewsletterDraft += 1;
+      state.newsletterUpdate = { kind, id, issueId, fields };
+      return { issue: { id: Number(issueId), status: 'draft', ...fields } };
+    },
+    async sendNewsletterTest(kind, id, issueId) {
+      calls.sendNewsletterTest += 1;
+      state.newsletterTest = { kind, id, issueId };
+      return { sent: true };
     },
     async putFile(filePath, bytes, options = {}) {
       calls.putFile += 1;
@@ -353,6 +388,96 @@ test('read-only mode refuses every write and calls nothing', async () => {
   for (const [name, count] of Object.entries(fake.calls)) {
     assert.equal(count, 0, `${name} was called`);
   }
+});
+
+test('create_newsletter_draft sends only draft fields', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  const result = await actions.create_newsletter_draft({
+    site: 'demos/maya',
+    subject: 'Hello',
+    preheader: 'A look inside',
+    format: 'markdown',
+    source: '# Hello',
+    slug: 'hello',
+    status: 'sent',
+    audience: 5,
+  });
+
+  assert.equal(fake.calls.createNewsletterDraft, 1);
+  assert.deepEqual(fake.state.newsletterDraft, {
+    subject: 'Hello',
+    preheader: 'A look inside',
+    format: 'markdown',
+    source: '# Hello',
+    slug: 'hello',
+  });
+  assert.equal(result.ref, 'hyperclay:42');
+  assert.equal(result.host, 'hyperclay');
+  assert.equal(result.issue.id, 10);
+  assert.equal(result.issue.status, 'draft');
+});
+
+test('fromPage resolves to the page id', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  await actions.create_newsletter_draft({ document: 'hyperclay:1', fromPage: 'hyperclay:5', subject: 'Hello' });
+
+  assert.deepEqual(fake.state.newsletterDraft, { subject: 'Hello', fromPageNodeId: 5 });
+});
+
+test('update_newsletter_draft needs a version', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  await assert.rejects(actions.update_newsletter_draft({ document: 'hyperclay:1', issueId: '9', subject: 'Hello' }), (error) => {
+    assert.equal(error.code, 'invalid-argument');
+    assert.match(error.message, /version/);
+    return true;
+  });
+
+  assert.equal(fake.calls.updateNewsletterDraft, 0);
+
+  const updated = await actions.update_newsletter_draft({ document: 'hyperclay:1', issueId: '9', subject: 'Hello', version: 3, fromPage: 'hyperclay:5' });
+  assert.equal(updated.issue.subject, 'Hello');
+  assert.deepEqual(fake.state.newsletterUpdate, {
+    kind: 'documents',
+    id: '1',
+    issueId: '9',
+    fields: { subject: 'Hello', version: 3 },
+  });
+});
+
+test('read-only refuses the three newsletter writes', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake, { readOnly: true });
+  const document = 'hyperclay:1';
+
+  const writes = [
+    () => actions.create_newsletter_draft({ document, subject: 'Hello' }),
+    () => actions.update_newsletter_draft({ document, issueId: '9', subject: 'Hello', version: 2 }),
+    () => actions.send_newsletter_test({ document, issueId: '9' }),
+  ];
+
+  for (const write of writes) {
+    await assert.rejects(write(), (error) => {
+      assert.equal(error.code, 'read-only-mode');
+      return true;
+    });
+  }
+
+  assert.equal(fake.calls.createNewsletterDraft, 0);
+  assert.equal(fake.calls.updateNewsletterDraft, 0);
+  assert.equal(fake.calls.sendNewsletterTest, 0);
+
+  const status = await actions.newsletter_status({ document });
+  assert.equal(status.newsletter.name, 'Notes');
+  const issues = await actions.list_newsletter_issues({ document });
+  assert.equal(issues.issues[0].subject, 'Hello');
+  const read = await actions.read_newsletter_issue({ document, issueId: 9 });
+  assert.equal(read.issue.id, 9);
 });
 
 test('claim_subdomain returns the subdomain, url, changed and warnings', async () => {

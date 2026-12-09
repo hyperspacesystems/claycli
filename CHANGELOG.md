@@ -4,6 +4,7 @@
 
 ### Added
 - Moderate the public comments visitors leave on an HTML file or site folder: `claycli comments list (<document> | --site <site>) [--status <status>] [--thread <name>] [--after <id>]`, `claycli comments (approve | reject | restore | delete) <document> <id...>`, `claycli comments reply <document> <id> --body <text>`, and the `list_comments`, `moderate_comments` and `reply_to_comment` tools. A listing carries each commenter's private email; a reply that contains any stored commenter email is refused. `claycli mcp --read-only` offers only `list_comments`.
+- Draft site newsletter issues and email the owner a test: `claycli newsletter (status | issues | show | draft | update | test)` and the `newsletter_status`, `list_newsletter_issues`, `read_newsletter_issue`, `create_newsletter_draft`, `update_newsletter_draft` and `send_newsletter_test` tools. Agents never send an issue to subscribers; only the owner can, from the dashboard. `claycli mcp --read-only` offers only the three reading tools.
 
 ## [0.9.0] - 2026-12-02
 

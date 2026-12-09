@@ -312,5 +312,32 @@ export function hyperclayClient({
       return etagFreeWrite(`/documents/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}/replies`,
         { body, operationId: randomUUID() }, (answer) => typeof answer?.comment?.id === 'string');
     },
+
+    newsletter(kind, id) {
+      return request(`/${kind}/${encodeURIComponent(id)}/newsletter`);
+    },
+
+    listNewsletterIssues(kind, id) {
+      return request(`/${kind}/${encodeURIComponent(id)}/newsletter/issues`);
+    },
+
+    readNewsletterIssue(kind, id, issueId) {
+      return request(`/${kind}/${encodeURIComponent(id)}/newsletter/issues/${encodeURIComponent(issueId)}`);
+    },
+
+    createNewsletterDraft(kind, id, fields) {
+      return etagFreeWrite(`/${kind}/${encodeURIComponent(id)}/newsletter/issues`, { ...fields, operationId: randomUUID() },
+        (answer) => typeof answer?.issue?.id === 'number');
+    },
+
+    updateNewsletterDraft(kind, id, issueId, fields) {
+      return etagFreeWrite(`/${kind}/${encodeURIComponent(id)}/newsletter/issues/${encodeURIComponent(issueId)}`,
+        { ...fields, operationId: randomUUID() }, (answer) => typeof answer?.issue?.id === 'number');
+    },
+
+    sendNewsletterTest(kind, id, issueId) {
+      return etagFreeWrite(`/${kind}/${encodeURIComponent(id)}/newsletter/issues/${encodeURIComponent(issueId)}/test`,
+        { operationId: randomUUID() }, (answer) => answer?.sent === true);
+    },
   };
 }
