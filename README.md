@@ -75,6 +75,7 @@ Options: `mcp --read-only` offers only the reading tools and hides both `share_s
 | `create_newsletter_draft` | Create a draft issue written in Markdown (the default) or HTML, or started from an HTML file in the same site (`fromPage`). An agent never sends an issue |
 | `update_newsletter_draft` | Change a draft's subject, preview line, format, source or slug (`issueId` and `version` required). A draft that changed since you read it is refused with `version-conflict` |
 | `send_newsletter_test` | Email one test copy of an issue, with `[TEST]` in the subject, to the account owner who pays for the plan (`issueId` required). It never reaches subscribers, and at most 10 go out an hour per key |
+| `query_analytics` | Read cookieless site analytics reports, source breakdowns, reading depth, saved or ad-hoc funnels, and page health without visitor IDs or addresses |
 | `publish_site` | Upload a local folder as a site. Sends only what changed, never deletes files that exist only on hyperclay.com (lists them as `remoteOnly`), and claims the subdomain last |
 
 Large HTML files (up to 8 MB) are read in pieces: an outline first, then the parts the agent needs, and small changes go through `edit_document`.
@@ -103,6 +104,7 @@ claycli newsletter (status | issues) (<document> | --site <site>)
 claycli newsletter (show | test) (<document> | --site <site>) <issue>
 claycli newsletter draft (<document> | --site <site>) [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->] [--from-page <document>]
 claycli newsletter update (<document> | --site <site>) <issue> --version <n> [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->]
+claycli analytics (<document> | --site <site>) <report> [--days <n> | --from <YYYY-MM-DD> --to <YYYY-MM-DD>] [--dim <name>] [--page <document>] [--steps <file|->] [--window <minutes>]
 claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--dry-run]
 ```
 

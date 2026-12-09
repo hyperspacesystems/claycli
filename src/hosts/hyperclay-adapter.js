@@ -204,6 +204,18 @@ export function hyperclayAdapter(client) {
       await requireFeature('newsletters');
       return client.sendNewsletterTest(kind, id, issueId);
     },
+    async analytics(kind, id, report, query) {
+      await requireFeature('site-analytics');
+      return client.analytics(kind, id, report, query);
+    },
+    async analyticsFunnels(kind, id, query) {
+      await requireFeature('site-analytics');
+      return client.analyticsFunnels(kind, id, query);
+    },
+    async analyticsFunnel(kind, id, body) {
+      await requireFeature('site-analytics');
+      return client.analyticsFunnel(kind, id, body);
+    },
     read(id, { ifNoneMatch } = {}) {
       return client.read(id, { ifNoneMatch });
     },

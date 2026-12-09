@@ -44,6 +44,7 @@ Usage:
   claycli newsletter (show | test) (<document> | --site <site>) <issue>
   claycli newsletter draft (<document> | --site <site>) [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->] [--from-page <document>]
   claycli newsletter update (<document> | --site <site>) <issue> --version <n> [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->]
+  claycli analytics (<document> | --site <site>) <report> [--days <n> | --from <YYYY-MM-DD> --to <YYYY-MM-DD>] [--dim <name>] [--page <document>] [--steps <file|->] [--window <minutes>]
   claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--dry-run]
 
 Commands that take a <document> also take --json, --host <host> and --hyperclay-url <url>.
@@ -204,6 +205,7 @@ const COMMAND_USAGE = {
   share: 'Usage: claycli share (status <document> | create <document> (view | edit))',
   comments: 'Usage: claycli comments (list (<document> | --site <site>) [--status <status>] [--thread <name>] [--after <id>] [--limit <n>] | (approve | reject | restore | delete) <document> <id...> | reply <document> <id> --body <text>)',
   newsletter: 'Usage: claycli newsletter ((status | issues) (<document> | --site <site>) | (show | test) (<document> | --site <site>) <issue> | draft (<document> | --site <site>) [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->] [--from-page <document>] | update (<document> | --site <site>) <issue> --version <n> [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->])',
+  analytics: 'Usage: claycli analytics (<document> | --site <site>) (summary | timeseries | pages | sources | scroll | sections | goals | funnel | funnels | frustration | errors | vitals) [--days <n> | --from <YYYY-MM-DD> --to <YYYY-MM-DD>] [--dim <name>] [--page <document>] [--steps <file|->] [--window <minutes>]',
   publish: 'Usage: claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--dry-run]',
   mcp: 'Usage: claycli mcp [--read-only] [--hosts <a,b>]',
 };
@@ -239,6 +241,13 @@ const FLAG_NAMES = {
   '--format': 'format',
   '--from-page': 'fromPage',
   '--version': 'version',
+  '--days': 'days',
+  '--from': 'from',
+  '--to': 'to',
+  '--dim': 'dim',
+  '--page': 'page',
+  '--steps': 'steps',
+  '--window': 'window',
 };
 
 const BOOLEAN_FLAGS = {
@@ -646,6 +655,31 @@ async function newsletterCommand(argv, context) {
   return 0;
 }
 
+const ANALYTICS_REPORTS = ['summary', 'timeseries', 'pages', 'sources', 'scroll', 'sections', 'goals', 'funnel', 'funnels', 'frustration', 'errors', 'vitals'];
+
+async function analyticsCommand(argv, context) {
+  const usage = COMMAND_USAGE.analytics;
+  const { flags, positionals } = parseCommandArgv(argv, usage);
+  const { input, words } = nodeInput(positionals, flags, usage, 1);
+  if (words.length !== 1 || !ANALYTICS_REPORTS.includes(words[0])) throw usageFailure(usage);
+  input.report = words[0];
+  if (flags.days !== undefined) input.days = parseWholeNumber(flags.days, usage);
+  for (const name of ['from', 'to', 'dim', 'page']) if (flags[name] !== undefined) input[name] = flags[name];
+  if (input.report === 'funnel') {
+    if (flags.steps === undefined) throw usageFailure(usage);
+    try {
+      input.steps = JSON.parse(await readInput(flags.steps, context));
+    } catch {
+      throw usageFailure(usage);
+    }
+    if (!Array.isArray(input.steps)) throw usageFailure(usage);
+    if (flags.window !== undefined) input.windowMinutes = parseWholeNumber(flags.window, usage);
+  }
+  const actions = await buildForDocument(context, flags);
+  printResult(await actions.query_analytics(input), flags, context);
+  return 0;
+}
+
 async function publishCommand(argv, context) {
   const usage = COMMAND_USAGE.publish;
   const { flags, positionals } = parseCommandArgv(argv, usage);
@@ -702,6 +736,7 @@ async function dispatch(argv, context) {
   if (command === 'share') return shareCommand(rest, context);
   if (command === 'comments') return commentsCommand(rest, context);
   if (command === 'newsletter') return newsletterCommand(rest, context);
+  if (command === 'analytics') return analyticsCommand(rest, context);
   if (command === 'publish') return publishCommand(rest, context);
   context.stderr.write(USAGE);
   return 1;

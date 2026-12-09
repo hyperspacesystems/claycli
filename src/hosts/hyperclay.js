@@ -339,5 +339,17 @@ export function hyperclayClient({
       return etagFreeWrite(`/${kind}/${encodeURIComponent(id)}/newsletter/issues/${encodeURIComponent(issueId)}/test`,
         { operationId: randomUUID() }, (answer) => answer?.sent === true);
     },
+
+    analytics(kind, id, report, query = {}) {
+      return request(`/${kind}/${encodeURIComponent(id)}/analytics/${encodeURIComponent(report)}`, { query });
+    },
+
+    analyticsFunnels(kind, id, query = {}) {
+      return request(`/${kind}/${encodeURIComponent(id)}/analytics/funnels`, { query });
+    },
+
+    analyticsFunnel(kind, id, body) {
+      return request(`/${kind}/${encodeURIComponent(id)}/analytics/funnel`, { method: 'POST', body, noEtag: true });
+    },
   };
 }

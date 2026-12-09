@@ -86,7 +86,7 @@ async function startServer() {
 
     if (request.method === 'GET' && tail.length === 1 && tail[0] === 'whoami') {
       return json(response, 200, {
-        features: ['sites', 'folder-subdomain', 'custom-domains', 'files', 'file-writes', 'share-links', 'public-comments', 'newsletters'],
+        features: ['sites', 'folder-subdomain', 'custom-domains', 'files', 'file-writes', 'share-links', 'public-comments', 'newsletters', 'site-analytics'],
       });
     }
 
@@ -220,6 +220,21 @@ async function startServer() {
     if (tail.length === 6 && tail[2] === 'newsletter' && tail[3] === 'issues' && tail[5] === 'test' && request.method === 'POST') {
       const parsed = JSON.parse(body || '{}');
       return json(response, 200, { sent: true, operationId: parsed.operationId });
+    }
+
+    if (tail[2] === 'analytics') {
+      if (request.method === 'GET') {
+        return json(response, 200, {
+          scope: { id: Number(tail[1]), type: 'folder', pages: 2 },
+          collecting: true,
+          report: tail[3],
+          range: { from: '2026-11-10T00:00:00.000Z', to: '2026-12-09T00:00:00.000Z', days: 28 },
+          data: { rows: [] },
+        });
+      }
+      if (request.method === 'POST') {
+        return json(response, 200, { funnel: { steps: [] } });
+      }
     }
 
     return json(response, 404, { error: { code: 'not-found', message: 'No route.' } });
@@ -443,7 +458,7 @@ test('mcp starts without a key and answers each call with the login hint', async
     try {
       await client.connect(transport);
       const { tools } = await client.listTools();
-      assert.equal(tools.length, 29);
+      assert.equal(tools.length, 30);
 
       const read = await client.callTool({ name: 'read_document', arguments: { document: 'hyperclay:1' } });
       assert.equal(read.isError, true);
@@ -697,6 +712,43 @@ test('newsletter show keeps the issue id after the site', async () => {
 
     const missing = await runCli(['newsletter', 'show', 'hyperclay:123', '--json'], { env: envFor(home, base) });
     assert.equal(missing.code, 1);
+  });
+});
+
+test('analytics sources --site sends the breakdown and range', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const result = await runCli(
+      ['analytics', '--site', 'demos/maya', 'sources', '--dim', 'campaign', '--days', '7', '--json'],
+      { env: envFor(home, base) },
+    );
+
+    assert.equal(result.code, 0, result.stderr);
+    const read = state.requests.filter((entry) => entry.method === 'GET' && entry.url.includes('/analytics/')).at(-1);
+    assert.ok(read, 'no analytics read was sent');
+    const url = new URL(read.url, 'http://localhost');
+    assert.equal(url.pathname, '/_/agent/v1/sites/42/analytics/sources');
+    assert.equal(url.search, '?days=7&dim=campaign');
+    const parsed = JSON.parse(result.stdout);
+    assert.equal(parsed.report, 'sources');
+    assert.equal(parsed.collecting, true);
+    assert.equal(parsed.scope.pages, 2);
+
+    const unknown = await runCli(['analytics', '--site', 'demos/maya', 'visitors'], { env: envFor(home, base) });
+    assert.equal(unknown.code, 1);
+    assert.match(unknown.stderr, /Usage: claycli analytics/);
+  });
+});
+
+test('analytics funnel refuses --steps that are not an array', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const result = await runCli(['analytics', '--site', 'demos/maya', 'funnel', '--steps', '-'], {
+      env: envFor(home, base),
+      input: '{"kind":"page"}',
+    });
+
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /Usage: claycli analytics/);
+    assert.equal(state.requests.length, 0);
   });
 });
 

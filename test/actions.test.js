@@ -64,6 +64,9 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
     createNewsletterDraft: 0,
     updateNewsletterDraft: 0,
     sendNewsletterTest: 0,
+    analytics: 0,
+    analyticsFunnels: 0,
+    analyticsFunnel: 0,
   };
 
   const adapter = {
@@ -222,6 +225,21 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
       calls.sendNewsletterTest += 1;
       state.newsletterTest = { kind, id, issueId };
       return { sent: true };
+    },
+    async analytics(kind, id, report, query) {
+      calls.analytics += 1;
+      state.analyticsQuery = { kind, id, report, query };
+      return { range: { days: 7 }, data: { rows: [{ dim: 'campaign', value: 'issue-3', visits: 4 }] } };
+    },
+    async analyticsFunnels(kind, id, query) {
+      calls.analyticsFunnels += 1;
+      state.analyticsFunnelsQuery = { kind, id, query };
+      return { funnels: [{ id: 1, name: 'Signup' }] };
+    },
+    async analyticsFunnel(kind, id, body) {
+      calls.analyticsFunnel += 1;
+      state.analyticsFunnelBody = body;
+      return { funnel: { steps: body.steps.length, visitors: 3 } };
     },
     async putFile(filePath, bytes, options = {}) {
       calls.putFile += 1;
@@ -478,6 +496,107 @@ test('read-only refuses the three newsletter writes', async () => {
   assert.equal(issues.issues[0].subject, 'Hello');
   const read = await actions.read_newsletter_issue({ document, issueId: 9 });
   assert.equal(read.issue.id, 9);
+});
+
+test('query_analytics reads a report with its range and breakdown', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  const result = await actions.query_analytics({ document: 'hyperclay:1', report: 'sources', dim: 'campaign', days: 7 });
+
+  assert.equal(fake.calls.analytics, 1);
+  assert.equal(fake.state.analyticsQuery.kind, 'documents');
+  assert.equal(fake.state.analyticsQuery.id, '1');
+  assert.equal(fake.state.analyticsQuery.report, 'sources');
+  assert.equal(fake.state.analyticsQuery.query.days, 7);
+  assert.equal(fake.state.analyticsQuery.query.dim, 'campaign');
+  assert.equal(result.report, 'sources');
+  assert.equal(result.ref, 'hyperclay:1');
+  assert.equal(result.host, 'hyperclay');
+  assert.deepEqual(result.data.rows, [{ dim: 'campaign', value: 'issue-3', visits: 4 }]);
+});
+
+test('query_analytics posts a funnel with page steps turned into ids', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  const result = await actions.query_analytics({
+    site: 'demos/maya',
+    report: 'funnel',
+    days: 14,
+    steps: [{ kind: 'page', page: 'hyperclay:12' }, { kind: 'goal', name: 'Subscribe' }],
+    windowMinutes: 30,
+  });
+
+  assert.equal(fake.calls.analyticsFunnel, 1);
+  assert.equal(fake.state.analyticsFunnelBody.days, 14);
+  assert.equal(fake.state.analyticsFunnelBody.windowMinutes, 30);
+  assert.deepEqual(fake.state.analyticsFunnelBody.steps, [{ kind: 'page', pageNodeId: 12 }, { kind: 'goal', name: 'Subscribe' }]);
+  assert.equal(result.report, 'funnel');
+  assert.equal(result.ref, 'hyperclay:42');
+
+  await assert.rejects(
+    actions.query_analytics({
+      site: 'demos/maya',
+      report: 'funnel',
+      steps: [{ kind: 'page', page: 'demos/x' }, { kind: 'goal', name: 'Subscribe' }],
+    }),
+    (error) => {
+      assert.equal(error.code, 'not-found');
+      return true;
+    },
+  );
+  assert.equal(fake.calls.analyticsFunnel, 1);
+});
+
+test('query_analytics keeps a saved funnel page step pageNodeId', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  await actions.query_analytics({
+    site: 'demos/maya',
+    report: 'funnel',
+    steps: [{ kind: 'page', pageNodeId: 12 }, { kind: 'scroll', min: 0.5 }],
+  });
+
+  assert.deepEqual(fake.state.analyticsFunnelBody.steps, [{ kind: 'page', pageNodeId: 12 }, { kind: 'scroll', min: 0.5 }]);
+});
+
+test('query_analytics resolves a page URL to its node id', async () => {
+  const fake = fakeAdapter();
+  fake.adapter.locate = async () => ({ id: '77', ref: 'hyperclay:77' });
+  const actions = actionsFor(fake);
+
+  await actions.query_analytics({ site: 'demos/maya', report: 'pages', page: 'https://maya.hyperclay.com/pricing.html' });
+
+  assert.equal(fake.state.analyticsQuery.query.page, 77);
+});
+
+test('query_analytics refuses malformed funnel steps as invalid arguments', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  for (const steps of [{}, [null], [{ kind: 'page', page: 'hyperclay:12' }]]) {
+    await assert.rejects(
+      actions.query_analytics({ site: 'demos/maya', report: 'funnel', steps }),
+      (error) => {
+        assert.equal(error.code, 'invalid-argument');
+        return true;
+      },
+    );
+  }
+  assert.equal(fake.calls.analyticsFunnel, 0);
+});
+
+test('query_analytics is allowed in read-only mode', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake, { readOnly: true });
+
+  const result = await actions.query_analytics({ site: 'demos/maya', report: 'funnels' });
+
+  assert.equal(fake.calls.analyticsFunnels, 1);
+  assert.equal(result.report, 'funnels');
+  assert.equal(result.funnels.length, 1);
 });
 
 test('claim_subdomain returns the subdomain, url, changed and warnings', async () => {

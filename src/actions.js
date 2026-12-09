@@ -117,6 +117,23 @@ export function createActions({ adapters, resolve, session = createSession(), re
     return fields;
   }
 
+  // An HTML file named for an analytics query: hyperclay:<id>, the bare id, or any document
+  // reference resolve and locate can turn into a page node id. Undefined when absent.
+  async function resolveAnalyticsPage(value, host, account) {
+    if (value === undefined || value === null || value === '') return undefined;
+    if (typeof value === 'number') return value;
+    const direct = /^(?:hyperclay:)?(\d+)$/.exec(String(value));
+    if (direct) return Number(direct[1]);
+    const resolved = await targetFor({ document: String(value), host, account });
+    const id = Number(resolved.id);
+    if (resolved.host !== 'hyperclay' || !Number.isInteger(id) || id <= 0) {
+      throw new ClayError('invalid-argument', `That is not an HTML file in your hyperclay.com account: ${value}.`, {
+        hint: 'Name it as hyperclay:<id>, from list_files or list_documents.',
+      });
+    }
+    return id;
+  }
+
   function given(value) {
     return value !== undefined && value !== null && value !== '';
   }
@@ -489,6 +506,36 @@ export function createActions({ adapters, resolve, session = createSession(), re
       requireNewsletters(adapter);
       await adapter.sendNewsletterTest(kind, id, String(input.issueId));
       return { ref, host, sent: true };
+    },
+    async query_analytics(input = {}) {
+      const { host, adapter, id, ref, kind } = await nodeFor(input);
+      if (!adapter.analytics) throw new ClayError('host-unavailable', 'Site analytics live on hyperclay.com only.');
+      const query = { days: input.days, from: input.from, to: input.to, dim: input.dim, page: await resolveAnalyticsPage(input.page, input.host, input.account) };
+      if (input.report === 'funnel') {
+        if (!Array.isArray(input.steps) || input.steps.length < 2 || input.steps.length > 5 || !input.steps.every((step) => step && typeof step === 'object' && !Array.isArray(step))) {
+          throw new ClayError('invalid-argument', 'A funnel needs 2 to 5 step objects.');
+        }
+        const steps = [];
+        for (const step of input.steps) {
+          if (step.kind !== 'page') {
+            steps.push({ ...step });
+            continue;
+          }
+          const pageNodeId = await resolveAnalyticsPage(step.page ?? step.pageNodeId, input.host, input.account);
+          if (pageNodeId === undefined) {
+            throw new ClayError('invalid-argument', 'A page step needs page or pageNodeId.', {
+              hint: 'Name the HTML file as hyperclay:<id>, or pass the pageNodeId a saved funnel already has.',
+            });
+          }
+          steps.push({ kind: 'page', pageNodeId });
+        }
+        const result = await adapter.analyticsFunnel(kind, id, { days: query.days, from: query.from, to: query.to, steps, windowMinutes: input.windowMinutes });
+        return { ref, host, report: 'funnel', ...result };
+      }
+      const result = input.report === 'funnels'
+        ? await adapter.analyticsFunnels(kind, id, query)
+        : await adapter.analytics(kind, id, input.report, query);
+      return { ref, host, report: input.report, ...result };
     },
     async create_document(input) {
       refuseReadOnly();
