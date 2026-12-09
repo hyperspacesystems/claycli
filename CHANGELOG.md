@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.10.0] - 2026-12-08
+
+### Added
+- Moderate the public comments visitors leave on an HTML file or site folder: `claycli comments list (<document> | --site <site>) [--status <status>] [--thread <name>] [--after <id>]`, `claycli comments (approve | reject | restore | delete) <document> <id...>`, `claycli comments reply <document> <id> --body <text>`, and the `list_comments`, `moderate_comments` and `reply_to_comment` tools. A listing carries each commenter's private email; a reply that contains any stored commenter email is refused. `claycli mcp --read-only` offers only `list_comments`.
+
 ## [0.9.0] - 2026-12-02
 
 ### Added

@@ -298,5 +298,19 @@ export function hyperclayClient({
       return etagFreeWrite(`/documents/${encodeURIComponent(id)}/share-links`, { mode },
         (answer) => typeof answer?.link?.url === 'string');
     },
+
+    listComments(kind, id, { status, thread, after, limit } = {}) {
+      return request(`/${kind}/${encodeURIComponent(id)}/comments`, { query: { status, thread, after, limit } });
+    },
+
+    moderateComments(id, { op, ids }) {
+      return etagFreeWrite(`/documents/${encodeURIComponent(id)}/comments/moderate`, { op, ids, operationId: randomUUID() },
+        (answer) => typeof answer?.changed === 'number');
+    },
+
+    replyToComment(id, commentId, body) {
+      return etagFreeWrite(`/documents/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}/replies`,
+        { body, operationId: randomUUID() }, (answer) => typeof answer?.comment?.id === 'string');
+    },
   };
 }

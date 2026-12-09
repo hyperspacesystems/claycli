@@ -37,6 +37,9 @@ Usage:
   claycli domain status (<document> | --site <site>)
   claycli share status <document>
   claycli share create <document> (view | edit)
+  claycli comments list (<document> | --site <site>) [--status <status>] [--thread <name>] [--after <id>]
+  claycli comments (approve | reject | restore | delete) <document> <id...>
+  claycli comments reply <document> <id> --body <text>
   claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--dry-run]
 
 Commands that take a <document> also take --json, --host <host> and --hyperclay-url <url>.
@@ -195,6 +198,7 @@ const COMMAND_USAGE = {
   files: 'Usage: claycli files <path> [--account <name>] [--cursor <id>]',
   domain: 'Usage: claycli domain (add (<document> | --site <site>) <domain> [--also-www] | status (<document> | --site <site>))',
   share: 'Usage: claycli share (status <document> | create <document> (view | edit))',
+  comments: 'Usage: claycli comments (list (<document> | --site <site>) [--status <status>] [--thread <name>] [--after <id>] [--limit <n>] | (approve | reject | restore | delete) <document> <id...> | reply <document> <id> --body <text>)',
   publish: 'Usage: claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--dry-run]',
   mcp: 'Usage: claycli mcp [--read-only] [--hosts <a,b>]',
 };
@@ -221,6 +225,10 @@ const FLAG_NAMES = {
   '--site': 'site',
   '--account': 'account',
   '--subdomain': 'subdomain',
+  '--status': 'status',
+  '--thread': 'thread',
+  '--after': 'after',
+  '--body': 'body',
 };
 
 const BOOLEAN_FLAGS = {
@@ -570,6 +578,34 @@ async function shareCommand(argv, context) {
   throw usageFailure(usage);
 }
 
+async function commentsCommand(argv, context) {
+  const usage = COMMAND_USAGE.comments;
+  const [verb, ...rest] = argv;
+  const { flags, positionals } = parseCommandArgv(rest, usage);
+  if (verb === 'list') {
+    const { input } = nodeInput(positionals, flags, usage, 0);
+    for (const name of ['status', 'thread', 'after']) if (flags[name] !== undefined) input[name] = flags[name];
+    if (flags.limit !== undefined) input.limit = parseWholeNumber(flags.limit, usage);
+    const actions = await buildForDocument(context, flags);
+    printResult(await actions.list_comments(input), flags, context);
+    return 0;
+  }
+  if (['approve', 'reject', 'restore', 'delete'].includes(verb)) {
+    requirePositionals(positionals, 2, usage);
+    const actions = await buildForDocument(context, flags);
+    printResult(await actions.moderate_comments({ ...documentInput(positionals, flags), op: verb, ids: positionals.slice(1) }), flags, context);
+    return 0;
+  }
+  if (verb === 'reply') {
+    requirePositionals(positionals, 2, usage);
+    if (typeof flags.body !== 'string' || !flags.body.trim()) throw usageFailure(usage);
+    const actions = await buildForDocument(context, flags);
+    printResult(await actions.reply_to_comment({ ...documentInput(positionals, flags), commentId: positionals[1], body: flags.body }), flags, context);
+    return 0;
+  }
+  throw usageFailure(usage);
+}
+
 async function publishCommand(argv, context) {
   const usage = COMMAND_USAGE.publish;
   const { flags, positionals } = parseCommandArgv(argv, usage);
@@ -624,6 +660,7 @@ async function dispatch(argv, context) {
   if (command === 'files') return filesCommand(rest, context);
   if (command === 'domain') return domainCommand(rest, context);
   if (command === 'share') return shareCommand(rest, context);
+  if (command === 'comments') return commentsCommand(rest, context);
   if (command === 'publish') return publishCommand(rest, context);
   context.stderr.write(USAGE);
   return 1;

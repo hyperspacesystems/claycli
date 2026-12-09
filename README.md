@@ -66,6 +66,9 @@ Options: `mcp --read-only` offers only the reading tools and hides both `share_s
 | `domain_status` | Each custom domain on an HTML file or a site folder, whether it is active, and the DNS records it needs |
 | `share_status` | Live view link and edit link of an HTML file, if it has them, and the address they use |
 | `create_share_link` | Get a `view` or `edit` share link for an HTML file (`mode` required). Returns an existing link unchanged; agents cannot turn a link off |
+| `list_comments` | Public comments on an HTML file or across a site folder, newest first: status, why a pending one waits, and the commenter's private email. `--status`, `--thread`, `--after` and `--limit` narrow the list |
+| `moderate_comments` | `approve`, `reject`, `restore` or `delete` public comments on one HTML file, by id (`op` and `ids` required) |
+| `reply_to_comment` | Post a public reply, shown with an Author badge, under a comment (`commentId` and `body` required). A reply holding any commenter's email address is refused |
 | `publish_site` | Upload a local folder as a site. Sends only what changed, never deletes files that exist only on hyperclay.com (lists them as `remoteOnly`), and claims the subdomain last |
 
 Large HTML files (up to 8 MB) are read in pieces: an outline first, then the parts the agent needs, and small changes go through `edit_document`.
@@ -87,6 +90,9 @@ claycli domain add (<document> | --site <site>) <domain> [--also-www]
 claycli domain status (<document> | --site <site>)
 claycli share status <document>
 claycli share create <document> (view | edit)
+claycli comments list (<document> | --site <site>) [--status <status>] [--thread <name>] [--after <id>]
+claycli comments (approve | reject | restore | delete) <document> <id...>
+claycli comments reply <document> <id> --body <text>
 claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--dry-run]
 ```
 

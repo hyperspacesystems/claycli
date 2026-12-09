@@ -765,6 +765,56 @@ test('shareStatus reads the share-links route of a document, and createShareLink
   });
 });
 
+test('listComments reads the comments route with the query, and moderateComments and replyToComment post with an operationId and no If-Match', async () => {
+  await withServer(async (server) => {
+    server.answer(200, { comments: [{ id: '9', status: 'pending', email: 'ann@example.com' }], nextAfter: '9' });
+
+    const listed = await client(server).listComments('sites', '42', { status: 'pending', thread: 'notes', after: '7', limit: 20 });
+    assert.deepEqual(listed.comments, [{ id: '9', status: 'pending', email: 'ann@example.com' }]);
+    assert.equal(listed.nextAfter, '9');
+
+    const read = server.state.requests.at(-1);
+    assert.equal(read.method, 'GET');
+    assert.equal(read.headers['if-match'], undefined);
+    const readUrl = new URL(read.url, 'http://localhost');
+    assert.equal(readUrl.pathname, '/_/agent/v1/sites/42/comments');
+    assert.equal(readUrl.searchParams.get('status'), 'pending');
+    assert.equal(readUrl.searchParams.get('thread'), 'notes');
+    assert.equal(readUrl.searchParams.get('after'), '7');
+    assert.equal(readUrl.searchParams.get('limit'), '20');
+
+    server.answer(200, { op: 'approve', changed: 2, operationId: '0f8fad5b-d9cb-469f-a165-70867728950e' });
+    const moderated = await client(server).moderateComments('7', { op: 'approve', ids: ['9', '10'] });
+    assert.equal(moderated.changed, 2);
+
+    const moderate = server.state.requests.at(-1);
+    assert.equal(moderate.method, 'POST');
+    assert.equal(new URL(moderate.url, 'http://localhost').pathname, '/_/agent/v1/documents/7/comments/moderate');
+    assert.equal(moderate.headers['if-match'], undefined);
+    const moderateBody = JSON.parse(moderate.body);
+    assert.equal(moderateBody.op, 'approve');
+    assert.deepEqual(moderateBody.ids, ['9', '10']);
+    assert.match(moderateBody.operationId, UUID_PATTERN);
+
+    server.answer(200, { comment: { id: '11', body: 'Thanks', author: 'owner' }, operationId: '0f8fad5b-d9cb-469f-a165-70867728950e' });
+    const replied = await client(server).replyToComment('7', '9', 'Thanks');
+    assert.equal(replied.comment.id, '11');
+
+    const reply = server.state.requests.at(-1);
+    assert.equal(reply.method, 'POST');
+    assert.equal(new URL(reply.url, 'http://localhost').pathname, '/_/agent/v1/documents/7/comments/9/replies');
+    assert.equal(reply.headers['if-match'], undefined);
+    const replyBody = JSON.parse(reply.body);
+    assert.equal(replyBody.body, 'Thanks');
+    assert.match(replyBody.operationId, UUID_PATTERN);
+    assert.notEqual(replyBody.operationId, moderateBody.operationId);
+
+    server.answer(200, { op: 'approve', operationId: '0f8fad5b-d9cb-469f-a165-70867728950e' });
+    await assert.rejects(client(server).moderateComments('7', { op: 'approve', ids: ['9'] }),
+      (error) => error.code === 'outcome-unknown');
+  });
+});
+
 test('a refused not-a-site-folder becomes its code with the new hint', async () => {
   await withServer(async (server) => {
     server.answer(409, { error: { code: 'not-a-site-folder', message: 'This folder has no site.json.' } });
@@ -903,6 +953,9 @@ test('a server without the feature is refused before any write', async () => {
     await assert.rejects(adapter.claimSiteSubdomain('42', 'maya'), (error) => error.code === 'not-supported');
     await assert.rejects(adapter.shareStatus('7'), (error) => error.code === 'not-supported');
     await assert.rejects(adapter.createShareLink('7', 'view'), (error) => error.code === 'not-supported');
+    await assert.rejects(adapter.listComments('documents', '7'), (error) => error.code === 'not-supported');
+    await assert.rejects(adapter.moderateComments('7', { op: 'approve', ids: ['9'] }), (error) => error.code === 'not-supported');
+    await assert.rejects(adapter.replyToComment('7', '9', 'Thanks'), (error) => error.code === 'not-supported');
     assert.ok(!server.state.requests.some((seen) => seen.method === 'POST'));
     assert.ok(!server.state.requests.some((seen) => new URL(seen.url, 'http://localhost').pathname.includes('/share-links')));
   });

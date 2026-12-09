@@ -100,6 +100,10 @@ export function createActions({ adapters, resolve, session = createSession(), re
     return target;
   }
 
+  function requireComments(adapter) {
+    if (!adapter.listComments) throw new ClayError('host-unavailable', 'Public comments live on hyperclay.com only.');
+  }
+
   function given(value) {
     return value !== undefined && value !== null && value !== '';
   }
@@ -394,6 +398,35 @@ export function createActions({ adapters, resolve, session = createSession(), re
       const { host, adapter, id, ref } = await shareTargetFor(input);
       const result = await adapter.createShareLink(id, input.mode);
       return { ref, host, mode: result.link.mode, url: result.link.url, created: result.created === true, visibility: result.visibility ?? null, warnings: result.warnings ?? [] };
+    },
+
+    async list_comments(input = {}) {
+      const { host, adapter, id, ref, kind } = await nodeFor(input);
+      requireComments(adapter);
+      const result = await adapter.listComments(kind, id, { status: input.status, thread: input.thread, after: input.after, limit: input.limit });
+      return { ref, host, comments: result.comments ?? [], nextAfter: result.nextAfter ?? null };
+    },
+
+    async moderate_comments(input = {}) {
+      refuseReadOnly();
+      if (!['approve', 'reject', 'restore', 'delete'].includes(input.op)) {
+        throw new ClayError('invalid-argument', 'Say what to do: approve, reject, restore or delete.');
+      }
+      const ids = (input.ids ?? []).map(String);
+      if (ids.length === 0 || ids.length > 100) throw new ClayError('invalid-argument', 'Give between 1 and 100 comment ids.');
+      const { host, adapter, id, ref } = await targetFor(input);
+      requireComments(adapter);
+      const result = await adapter.moderateComments(id, { op: input.op, ids });
+      return { ref, host, op: input.op, changed: result.changed };
+    },
+
+    async reply_to_comment(input = {}) {
+      refuseReadOnly();
+      if (typeof input.body !== 'string' || !input.body.trim()) throw new ClayError('invalid-argument', 'Write the reply text.');
+      const { host, adapter, id, ref } = await targetFor(input);
+      requireComments(adapter);
+      const result = await adapter.replyToComment(id, String(input.commentId), input.body);
+      return { ref, host, comment: result.comment };
     },
     async create_document(input) {
       refuseReadOnly();

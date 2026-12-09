@@ -86,7 +86,7 @@ async function startServer() {
 
     if (request.method === 'GET' && tail.length === 1 && tail[0] === 'whoami') {
       return json(response, 200, {
-        features: ['sites', 'folder-subdomain', 'custom-domains', 'files', 'file-writes', 'share-links'],
+        features: ['sites', 'folder-subdomain', 'custom-domains', 'files', 'file-writes', 'share-links', 'public-comments'],
       });
     }
 
@@ -157,6 +157,23 @@ async function startServer() {
           warnings: [],
         });
       }
+    }
+
+    if (tail.length === 3 && tail[0] === 'documents' && tail[2] === 'comments' && request.method === 'GET') {
+      return json(response, 200, {
+        comments: [{ id: '9', status: 'pending', body: 'First', email: 'ann@example.com' }],
+        nextAfter: '9',
+      });
+    }
+
+    if (tail.length === 4 && tail[0] === 'documents' && tail[2] === 'comments' && tail[3] === 'moderate') {
+      const parsed = JSON.parse(body || '{}');
+      return json(response, 200, { op: parsed.op, changed: parsed.ids.length, operationId: parsed.operationId });
+    }
+
+    if (tail.length === 5 && tail[0] === 'documents' && tail[2] === 'comments' && tail[4] === 'replies') {
+      const parsed = JSON.parse(body || '{}');
+      return json(response, 200, { comment: { id: '11', body: parsed.body, author: 'owner' }, operationId: parsed.operationId });
     }
 
     if (tail.length === 3 && tail[0] === 'documents' && tail[2] === 'data') {
@@ -397,7 +414,7 @@ test('mcp starts without a key and answers each call with the login hint', async
     try {
       await client.connect(transport);
       const { tools } = await client.listTools();
-      assert.equal(tools.length, 20);
+      assert.equal(tools.length, 23);
 
       const read = await client.callTool({ name: 'read_document', arguments: { document: 'hyperclay:1' } });
       assert.equal(read.isError, true);
@@ -543,6 +560,63 @@ test('share create without a mode or with an unknown one prints the usage and se
       assert.match(result.stderr, /Usage: claycli share \(status <document> \| create <document> \(view \| edit\)\)/);
     }
     assert.equal(state.requests.filter((entry) => entry.url.includes('/share-links')).length, 0);
+  });
+});
+
+test('comments list sends the status, thread, after and limit filters to the comments route', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const result = await runCli(
+      ['comments', 'list', 'hyperclay:123', '--status', 'pending', '--thread', 'notes', '--after', '7', '--limit', '5', '--json'],
+      { env: envFor(home, base) },
+    );
+
+    assert.equal(result.code, 0, result.stderr);
+    const read = state.requests.filter((entry) => entry.method === 'GET' && entry.url.includes('/comments')).at(-1);
+    assert.ok(read, 'no comments read was sent');
+    const url = new URL(read.url, 'http://localhost');
+    assert.equal(url.pathname, '/_/agent/v1/documents/123/comments');
+    assert.equal(url.searchParams.get('status'), 'pending');
+    assert.equal(url.searchParams.get('thread'), 'notes');
+    assert.equal(url.searchParams.get('after'), '7');
+    assert.equal(url.searchParams.get('limit'), '5');
+    assert.equal(JSON.parse(result.stdout).comments[0].email, 'ann@example.com');
+  });
+});
+
+test('comments approve sends op and every id', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const result = await runCli(['comments', 'approve', 'hyperclay:123', '9', '10', '--json'], { env: envFor(home, base) });
+
+    assert.equal(result.code, 0, result.stderr);
+    const post = state.requests.filter((entry) => entry.method === 'POST' && entry.url.includes('/comments/moderate')).at(-1);
+    assert.ok(post, 'no moderate post was sent');
+    const body = JSON.parse(post.body);
+    assert.equal(body.op, 'approve');
+    assert.deepEqual(body.ids, ['9', '10']);
+    assert.equal(post.headers['if-match'], undefined);
+
+    const parsed = JSON.parse(result.stdout);
+    assert.equal(parsed.op, 'approve');
+    assert.equal(parsed.changed, 2);
+  });
+});
+
+test('comments reply keeps the comment id after the document, and without --body prints usage', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const replied = await runCli(['comments', 'reply', 'hyperclay:123', '9', '--body', 'Thanks', '--json'], { env: envFor(home, base) });
+
+    assert.equal(replied.code, 0, replied.stderr);
+    const post = state.requests.filter((entry) => entry.method === 'POST' && entry.url.includes('/replies')).at(-1);
+    assert.ok(post, 'no reply post was sent');
+    assert.equal(new URL(post.url, 'http://localhost').pathname, '/_/agent/v1/documents/123/comments/9/replies');
+    assert.equal(JSON.parse(post.body).body, 'Thanks');
+    assert.equal(JSON.parse(replied.stdout).comment.id, '11');
+
+    const missing = await runCli(['comments', 'reply', 'hyperclay:123', '9'], { env: envFor(home, base) });
+
+    assert.equal(missing.code, 1);
+    assert.match(missing.stderr, /Usage: claycli comments/);
+    assert.equal(state.requests.filter((entry) => entry.method === 'POST').length, 1);
   });
 });
 

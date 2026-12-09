@@ -168,6 +168,18 @@ export function hyperclayAdapter(client) {
       await requireFeature('share-links');
       return client.createShareLink(id, mode);
     },
+    async listComments(kind, id, query) {
+      await requireFeature('public-comments');
+      return client.listComments(kind, id, query);
+    },
+    async moderateComments(id, input) {
+      await requireFeature('public-comments');
+      return client.moderateComments(id, input);
+    },
+    async replyToComment(id, commentId, body) {
+      await requireFeature('public-comments');
+      return client.replyToComment(id, commentId, body);
+    },
     read(id, { ifNoneMatch } = {}) {
       return client.read(id, { ifNoneMatch });
     },
