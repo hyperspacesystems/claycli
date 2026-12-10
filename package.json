@@ -1,6 +1,6 @@
 {
   "name": "@panphora/claycli",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "CLI and MCP server for AI agents editing HTML file apps and sites on Hyperclay.",
   "type": "module",
   "bin": {
