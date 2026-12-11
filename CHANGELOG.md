@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.0] - 2026-12-11
+
+### Added
+- `claycli newsletter setup` sets up a newsletter, and `claycli newsletter domain` sets the domain its issues send from.
+- `claycli newsletter send` sends an issue now or schedules it for later, and `claycli newsletter cancel` and `claycli newsletter resume` stop a scheduled issue and put it back on.
+- `claycli comments mode` sets how comments behave.
+- The MCP tools `setup_newsletter`, `set_newsletter_domain`, `send_newsletter_issue`, `cancel_newsletter_issue`, `resume_newsletter_issue` and `set_comment_mode` do the same from an agent session.
+
 ## [0.10.0] - 2026-12-08
 
 ### Added
