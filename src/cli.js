@@ -40,10 +40,15 @@ Usage:
   claycli comments list (<document> | --site <site>) [--status <status>] [--thread <name>] [--after <id>]
   claycli comments (approve | reject | restore | delete) <document> <id...>
   claycli comments reply <document> <id> --body <text>
+  claycli comments mode (<document> | --site <site>) (auto-clean | pre-moderate-all) [--scope page|site]
   claycli newsletter (status | issues) (<document> | --site <site>)
   claycli newsletter (show | test) (<document> | --site <site>) <issue>
   claycli newsletter draft (<document> | --site <site>) [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->] [--from-page <document>]
   claycli newsletter update (<document> | --site <site>) <issue> --version <n> [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->]
+  claycli newsletter setup (<document> | --site <site>) (--create | --save) [--name <text>] [--from-name <text>] [--reply-to <email>] [--postal-address <text>] [--welcome on|off] [--welcome-subject <text>] [--welcome-file <path|->]
+  claycli newsletter domain (<document> | --site <site>) (set <domain> [--from <local part>] | verify)
+  claycli newsletter send (<document> | --site <site>) <issue> --version <n> (--audience <n> | --at <ISO time>)
+  claycli newsletter (cancel | resume) (<document> | --site <site>) <issue>
   claycli analytics (<document> | --site <site>) <report> [--days <n> | --from <YYYY-MM-DD> --to <YYYY-MM-DD>] [--dim <name>] [--page <document>] [--steps <file|->] [--window <minutes>]
   claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--dry-run]
 
@@ -203,8 +208,8 @@ const COMMAND_USAGE = {
   files: 'Usage: claycli files <path> [--account <name>] [--cursor <id>]',
   domain: 'Usage: claycli domain (add (<document> | --site <site>) <domain> [--also-www] | status (<document> | --site <site>))',
   share: 'Usage: claycli share (status <document> | create <document> (view | edit))',
-  comments: 'Usage: claycli comments (list (<document> | --site <site>) [--status <status>] [--thread <name>] [--after <id>] [--limit <n>] | (approve | reject | restore | delete) <document> <id...> | reply <document> <id> --body <text>)',
-  newsletter: 'Usage: claycli newsletter ((status | issues) (<document> | --site <site>) | (show | test) (<document> | --site <site>) <issue> | draft (<document> | --site <site>) [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->] [--from-page <document>] | update (<document> | --site <site>) <issue> --version <n> [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->])',
+  comments: 'Usage: claycli comments (list (<document> | --site <site>) [--status <status>] [--thread <name>] [--after <id>] [--limit <n>] | (approve | reject | restore | delete) <document> <id...> | reply <document> <id> --body <text> | mode (<document> | --site <site>) (auto-clean | pre-moderate-all) [--scope page|site])',
+  newsletter: 'Usage: claycli newsletter ((status | issues) (<document> | --site <site>) | (show | test) (<document> | --site <site>) <issue> | draft (<document> | --site <site>) [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->] [--from-page <document>] | update (<document> | --site <site>) <issue> --version <n> [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->] | setup (<document> | --site <site>) (--create | --save) [--name <text>] [--from-name <text>] [--reply-to <email>] [--postal-address <text>] [--welcome on|off] [--welcome-subject <text>] [--welcome-file <path|->] | domain (<document> | --site <site>) (set <domain> [--from <local part>] | verify) | send (<document> | --site <site>) <issue> --version <n> (--audience <n> | --at <ISO time>) | (cancel | resume) (<document> | --site <site>) <issue>)',
   analytics: 'Usage: claycli analytics (<document> | --site <site>) (summary | timeseries | pages | sources | scroll | sections | goals | funnel | funnels | frustration | errors | vitals) [--days <n> | --from <YYYY-MM-DD> --to <YYYY-MM-DD>] [--dim <name>] [--page <document>] [--steps <file|->] [--window <minutes>]',
   publish: 'Usage: claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--dry-run]',
   mcp: 'Usage: claycli mcp [--read-only] [--hosts <a,b>]',
@@ -248,6 +253,16 @@ const FLAG_NAMES = {
   '--page': 'page',
   '--steps': 'steps',
   '--window': 'window',
+  '--name': 'name',
+  '--from-name': 'fromName',
+  '--reply-to': 'replyTo',
+  '--postal-address': 'postalAddress',
+  '--welcome': 'welcome',
+  '--welcome-subject': 'welcomeSubject',
+  '--welcome-file': 'welcomeFile',
+  '--audience': 'audience',
+  '--at': 'at',
+  '--scope': 'scope',
 };
 
 const BOOLEAN_FLAGS = {
@@ -256,6 +271,8 @@ const BOOLEAN_FLAGS = {
   '--read-only': 'readOnly',
   '--also-www': 'alsoWww',
   '--dry-run': 'dryRun',
+  '--create': 'create',
+  '--save': 'save',
 };
 
 function usageFailure(usage) {
@@ -622,10 +639,25 @@ async function commentsCommand(argv, context) {
     printResult(await actions.reply_to_comment({ ...documentInput(positionals, flags), commentId: positionals[1], body: flags.body }), flags, context);
     return 0;
   }
+  if (verb === 'mode') {
+    const { input, words } = nodeInput(positionals, flags, usage, 1);
+    if (words.length !== 1) throw usageFailure(usage);
+    if (words[0] !== 'auto-clean' && words[0] !== 'pre-moderate-all') throw usageFailure(usage);
+    input.mode = words[0];
+    if (flags.scope !== undefined) {
+      if (flags.scope !== 'page' && flags.scope !== 'site') throw usageFailure(usage);
+      input.scope = flags.scope;
+    }
+    const actions = await buildForDocument(context, flags);
+    printResult(await actions.set_comment_mode(input), flags, context);
+    return 0;
+  }
   throw usageFailure(usage);
 }
 
-const NEWSLETTER_WORDS = { status: 0, issues: 0, show: 1, test: 1, draft: 0, update: 1 };
+const NEWSLETTER_WORDS = { status: 0, issues: 0, show: 1, test: 1, draft: 0, update: 1, setup: 0, domain: 1, send: 1, cancel: 1, resume: 1 };
+
+const NEWSLETTER_ISSUE_WORDS = new Set(['show', 'test', 'send', 'cancel', 'resume']);
 
 async function newsletterCommand(argv, context) {
   const usage = COMMAND_USAGE.newsletter;
@@ -634,14 +666,46 @@ async function newsletterCommand(argv, context) {
   if (wordsAfter === undefined) throw usageFailure(usage);
   const { flags, positionals } = parseCommandArgv(rest, usage);
   const { input, words } = nodeInput(positionals, flags, usage, wordsAfter);
-  if (words.length !== wordsAfter) throw usageFailure(usage);
-  if (wordsAfter === 1) input.issueId = words[0];
+  if (verb === 'domain') {
+    const [op, domain] = words;
+    if (op !== 'set' && op !== 'verify') throw usageFailure(usage);
+    if (op === 'verify' && (words.length !== 1 || flags.from !== undefined)) throw usageFailure(usage);
+    if (op === 'set' && words.length !== 2) throw usageFailure(usage);
+    input.op = op;
+    if (domain !== undefined) input.domain = domain;
+    if (flags.from !== undefined) input.fromLocalPart = flags.from;
+  } else {
+    if (words.length !== wordsAfter) throw usageFailure(usage);
+    if (NEWSLETTER_ISSUE_WORDS.has(verb)) input.issueId = words[0];
+  }
   if (verb === 'draft' || verb === 'update') {
     for (const name of ['subject', 'preheader', 'format']) if (flags[name] !== undefined) input[name] = flags[name];
     if (flags.file !== undefined) input.source = await readInput(flags.file, context);
   }
   if (verb === 'draft' && flags.fromPage !== undefined) input.fromPage = flags.fromPage;
   if (verb === 'update') input.version = parseWholeNumber(flags.version, usage);
+  if (verb === 'setup') {
+    if (flags.create === true && flags.save === true) throw usageFailure(usage);
+    if (flags.create !== true && flags.save !== true) throw usageFailure(usage);
+    input.op = flags.create === true ? 'create' : 'save';
+    for (const name of ['name', 'fromName', 'replyTo', 'postalAddress', 'welcomeSubject']) {
+      if (flags[name] !== undefined) input[name] = flags[name];
+    }
+    if (flags.welcome !== undefined) {
+      if (flags.welcome !== 'on' && flags.welcome !== 'off') throw usageFailure(usage);
+      input.welcomeEnabled = flags.welcome === 'on';
+    }
+    if (flags.welcomeFile !== undefined) input.welcomeSource = await readInput(flags.welcomeFile, context);
+  }
+  if (verb === 'send') {
+    if (flags.version === undefined || (flags.audience === undefined) === (flags.at === undefined)) throw usageFailure(usage);
+    input.version = parseWholeNumber(flags.version, usage);
+    if (flags.audience !== undefined) input.audience = parseWholeNumber(flags.audience, usage);
+    if (flags.at !== undefined) {
+      if (typeof flags.at !== 'string' || !flags.at.trim()) throw usageFailure(usage);
+      input.sendAt = flags.at;
+    }
+  }
   const actions = await buildForDocument(context, flags);
   const run = {
     status: () => actions.newsletter_status(input),
@@ -650,6 +714,11 @@ async function newsletterCommand(argv, context) {
     test: () => actions.send_newsletter_test(input),
     draft: () => actions.create_newsletter_draft(input),
     update: () => actions.update_newsletter_draft(input),
+    setup: () => actions.setup_newsletter(input),
+    domain: () => actions.set_newsletter_domain(input),
+    send: () => actions.send_newsletter_issue(input),
+    cancel: () => actions.cancel_newsletter_issue(input),
+    resume: () => actions.resume_newsletter_issue(input),
   }[verb];
   printResult(await run(), flags, context);
   return 0;

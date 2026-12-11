@@ -892,6 +892,88 @@ test('newsletter client methods use the newsletter routes, and writes post an op
   });
 });
 
+test('the newsletter setup, domain, send, cancel and resume methods post to their routes with an operationId', async () => {
+  await withServer(async (server) => {
+    const api = client(server);
+    const paths = () => server.state.requests.map((seen) => `${seen.method} ${new URL(seen.url, 'http://localhost').pathname}`);
+    const last = () => server.state.requests.at(-1);
+    const bodyOf = (seen) => JSON.parse(seen.body);
+
+    server.answer(200, { newsletter: { name: 'Notes' } });
+    const setup = await api.setupNewsletter('sites', '42', { op: 'create', name: 'Notes' });
+    assert.equal(setup.newsletter.name, 'Notes');
+    const setupSeen = last();
+    assert.equal(setupSeen.headers['if-match'], undefined);
+    const setupBody = bodyOf(setupSeen);
+    assert.equal(setupBody.op, 'create');
+    assert.equal(setupBody.name, 'Notes');
+    assert.match(setupBody.operationId, UUID_PATTERN);
+
+    server.answer(200, { domain: { domain: 'mail.example.com', records: [{ type: 'TXT', name: '@', value: 'v=spf1' }] } });
+    const domain = await api.setNewsletterDomain('documents', '7', { op: 'set', domain: 'mail.example.com', fromLocalPart: 'news' });
+    assert.equal(domain.domain.records.length, 1);
+    const domainBody = bodyOf(last());
+    assert.equal(domainBody.op, 'set');
+    assert.equal(domainBody.domain, 'mail.example.com');
+    assert.equal(domainBody.fromLocalPart, 'news');
+    assert.match(domainBody.operationId, UUID_PATTERN);
+
+    server.answer(200, { issue: { id: 9, status: 'queued' } });
+    const sent = await api.sendNewsletterIssue('sites', '42', 9, { version: 2, sendAt: '2026-12-20T10:00:00Z' });
+    assert.equal(sent.issue.status, 'queued');
+    const sendBody = bodyOf(last());
+    assert.equal(sendBody.version, 2);
+    assert.equal(sendBody.sendAt, '2026-12-20T10:00:00Z');
+    assert.match(sendBody.operationId, UUID_PATTERN);
+
+    server.answer(200, { issue: { id: 9, status: 'canceled' } });
+    const canceled = await api.cancelNewsletterIssue('sites', '42', 9);
+    assert.equal(canceled.issue.status, 'canceled');
+    const cancelBody = bodyOf(last());
+    assert.deepEqual(Object.keys(cancelBody), ['operationId']);
+    assert.match(cancelBody.operationId, UUID_PATTERN);
+
+    server.answer(200, { issue: { id: 9, status: 'sending' } });
+    const resumed = await api.resumeNewsletterIssue('documents', '7', 9);
+    assert.equal(resumed.issue.status, 'sending');
+    assert.match(bodyOf(last()).operationId, UUID_PATTERN);
+
+    assert.deepEqual(paths(), [
+      'POST /_/agent/v1/sites/42/newsletter',
+      'POST /_/agent/v1/documents/7/newsletter/domain',
+      'POST /_/agent/v1/sites/42/newsletter/issues/9/send',
+      'POST /_/agent/v1/sites/42/newsletter/issues/9/cancel',
+      'POST /_/agent/v1/documents/7/newsletter/issues/9/resume',
+    ]);
+
+    assert.ok(!server.state.requests.some((seen) => seen.headers['if-match'] !== undefined));
+  });
+});
+
+test('setCommentMode posts the mode and scope to the comments mode route with an operationId', async () => {
+  await withServer(async (server) => {
+    const api = client(server);
+
+    server.answer(200, { mode: 'auto-clean', scope: 'site' });
+    const answer = await api.setCommentMode('documents', '7', { mode: 'auto-clean', scope: 'site' });
+    assert.deepEqual(answer, { mode: 'auto-clean', scope: 'site' });
+
+    const seen = server.state.requests.at(-1);
+    assert.equal(seen.method, 'POST');
+    assert.equal(new URL(seen.url, 'http://localhost').pathname, '/_/agent/v1/documents/7/comments/mode');
+    assert.equal(seen.headers['if-match'], undefined);
+    const body = JSON.parse(seen.body);
+    assert.equal(body.mode, 'auto-clean');
+    assert.equal(body.scope, 'site');
+    assert.match(body.operationId, UUID_PATTERN);
+
+    server.answer(200, { mode: 'pre-moderate-all', scope: null });
+    await api.setCommentMode('sites', '42', { mode: 'pre-moderate-all' });
+    assert.equal(new URL(server.state.requests.at(-1).url, 'http://localhost').pathname, '/_/agent/v1/sites/42/comments/mode');
+    assert.equal(JSON.parse(server.state.requests.at(-1).body).mode, 'pre-moderate-all');
+  });
+});
+
 test('the adapter refuses newsletter calls when whoami does not list newsletters', async () => {
   await withServer(async (server) => {
     const adapter = hyperclayAdapter(client(server));
@@ -902,6 +984,11 @@ test('the adapter refuses newsletter calls when whoami does not list newsletters
     await assert.rejects(adapter.createNewsletterDraft('sites', '42', { subject: 'Hi' }), (error) => error.code === 'not-supported');
     await assert.rejects(adapter.updateNewsletterDraft('sites', '42', '9', { subject: 'Hi', version: 2 }), (error) => error.code === 'not-supported');
     await assert.rejects(adapter.sendNewsletterTest('sites', '42', '9'), (error) => error.code === 'not-supported');
+    await assert.rejects(adapter.setupNewsletter('sites', '42', { op: 'create' }), (error) => error.code === 'not-supported');
+    await assert.rejects(adapter.setNewsletterDomain('sites', '42', { op: 'verify' }), (error) => error.code === 'not-supported');
+    await assert.rejects(adapter.sendNewsletterIssue('sites', '42', '9', { version: 1, audience: 2 }), (error) => error.code === 'not-supported');
+    await assert.rejects(adapter.cancelNewsletterIssue('sites', '42', '9'), (error) => error.code === 'not-supported');
+    await assert.rejects(adapter.resumeNewsletterIssue('sites', '42', '9'), (error) => error.code === 'not-supported');
     assert.ok(!server.state.requests.some((seen) => seen.method === 'POST'));
     assert.ok(!server.state.requests.some((seen) => new URL(seen.url, 'http://localhost').pathname.includes('/newsletter')));
   });

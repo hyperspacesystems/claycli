@@ -180,6 +180,10 @@ export function hyperclayAdapter(client) {
       await requireFeature('public-comments');
       return client.replyToComment(id, commentId, body);
     },
+    async setCommentMode(kind, id, body) {
+      await requireFeature('public-comments');
+      return client.setCommentMode(kind, id, body);
+    },
     async newsletter(kind, id) {
       await requireFeature('newsletters');
       return client.newsletter(kind, id);
@@ -203,6 +207,26 @@ export function hyperclayAdapter(client) {
     async sendNewsletterTest(kind, id, issueId) {
       await requireFeature('newsletters');
       return client.sendNewsletterTest(kind, id, issueId);
+    },
+    async setupNewsletter(kind, id, body) {
+      await requireFeature('newsletters');
+      return client.setupNewsletter(kind, id, body);
+    },
+    async setNewsletterDomain(kind, id, body) {
+      await requireFeature('newsletters');
+      return client.setNewsletterDomain(kind, id, body);
+    },
+    async sendNewsletterIssue(kind, id, issueId, body) {
+      await requireFeature('newsletters');
+      return client.sendNewsletterIssue(kind, id, issueId, body);
+    },
+    async cancelNewsletterIssue(kind, id, issueId) {
+      await requireFeature('newsletters');
+      return client.cancelNewsletterIssue(kind, id, issueId);
+    },
+    async resumeNewsletterIssue(kind, id, issueId) {
+      await requireFeature('newsletters');
+      return client.resumeNewsletterIssue(kind, id, issueId);
     },
     async analytics(kind, id, report, query) {
       await requireFeature('site-analytics');

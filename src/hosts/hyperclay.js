@@ -313,6 +313,11 @@ export function hyperclayClient({
         { body, operationId: randomUUID() }, (answer) => typeof answer?.comment?.id === 'string');
     },
 
+    setCommentMode(kind, id, body) {
+      return etagFreeWrite(`/${kind}/${encodeURIComponent(id)}/comments/mode`, { ...body, operationId: randomUUID() },
+        (answer) => typeof answer?.mode === 'string');
+    },
+
     newsletter(kind, id) {
       return request(`/${kind}/${encodeURIComponent(id)}/newsletter`);
     },
@@ -338,6 +343,31 @@ export function hyperclayClient({
     sendNewsletterTest(kind, id, issueId) {
       return etagFreeWrite(`/${kind}/${encodeURIComponent(id)}/newsletter/issues/${encodeURIComponent(issueId)}/test`,
         { operationId: randomUUID() }, (answer) => answer?.sent === true);
+    },
+
+    setupNewsletter(kind, id, body) {
+      return etagFreeWrite(`/${kind}/${encodeURIComponent(id)}/newsletter`, { ...body, operationId: randomUUID() },
+        (answer) => typeof answer?.newsletter === 'object' && answer.newsletter !== null);
+    },
+
+    setNewsletterDomain(kind, id, body) {
+      return etagFreeWrite(`/${kind}/${encodeURIComponent(id)}/newsletter/domain`, { ...body, operationId: randomUUID() },
+        (answer) => typeof answer?.domain?.domain === 'string');
+    },
+
+    sendNewsletterIssue(kind, id, issueId, body) {
+      return etagFreeWrite(`/${kind}/${encodeURIComponent(id)}/newsletter/issues/${encodeURIComponent(issueId)}/send`,
+        { ...body, operationId: randomUUID() }, (answer) => typeof answer?.issue?.id === 'number');
+    },
+
+    cancelNewsletterIssue(kind, id, issueId) {
+      return etagFreeWrite(`/${kind}/${encodeURIComponent(id)}/newsletter/issues/${encodeURIComponent(issueId)}/cancel`,
+        { operationId: randomUUID() }, (answer) => typeof answer?.issue?.id === 'number');
+    },
+
+    resumeNewsletterIssue(kind, id, issueId) {
+      return etagFreeWrite(`/${kind}/${encodeURIComponent(id)}/newsletter/issues/${encodeURIComponent(issueId)}/resume`,
+        { operationId: randomUUID() }, (answer) => typeof answer?.issue?.id === 'number');
     },
 
     analytics(kind, id, report, query = {}) {

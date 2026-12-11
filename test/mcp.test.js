@@ -210,16 +210,22 @@ const ANNOTATIONS = {
   create_newsletter_draft: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   update_newsletter_draft: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   send_newsletter_test: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  set_comment_mode: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  setup_newsletter: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  set_newsletter_domain: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  send_newsletter_issue: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  cancel_newsletter_issue: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  resume_newsletter_issue: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   publish_site: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
 };
 
-test('the server lists thirty tools with their annotations', async () => {
+test('the server lists thirty-six tools with their annotations', async () => {
   const { actions } = actionsFor();
   const session = await connect({ actions });
   try {
     const { tools } = await session.client.listTools();
 
-    assert.equal(tools.length, 30);
+    assert.equal(tools.length, 36);
     assert.deepEqual(tools.map((tool) => tool.name).sort(), Object.keys(ANNOTATIONS).sort());
     for (const tool of tools) {
       assert.deepEqual(tool.annotations, ANNOTATIONS[tool.name], tool.name);

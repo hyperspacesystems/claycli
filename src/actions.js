@@ -507,6 +507,99 @@ export function createActions({ adapters, resolve, session = createSession(), re
       await adapter.sendNewsletterTest(kind, id, String(input.issueId));
       return { ref, host, sent: true };
     },
+
+    async setup_newsletter(input = {}) {
+      refuseReadOnly();
+      if (input.op !== 'create' && input.op !== 'save') {
+        throw new ClayError('invalid-argument', 'Say create or save.');
+      }
+      const fields = {};
+      for (const name of ['name', 'fromName', 'replyTo', 'postalAddress', 'welcomeEnabled', 'welcomeSubject', 'welcomeSource']) {
+        if (input[name] !== undefined) fields[name] = input[name];
+      }
+      const { host, adapter, id, ref, kind } = await nodeFor(input);
+      requireNewsletters(adapter);
+      const result = await adapter.setupNewsletter(kind, id, { op: input.op, ...fields });
+      return { ref, host, newsletter: result.newsletter };
+    },
+
+    async set_newsletter_domain(input = {}) {
+      refuseReadOnly();
+      if (input.op !== 'set' && input.op !== 'verify') {
+        throw new ClayError('invalid-argument', 'Say set or verify.');
+      }
+      if (input.op === 'set' && !given(input.domain)) {
+        throw new ClayError('invalid-argument', 'Pass the domain to set, such as mail.example.com.');
+      }
+      const body = { op: input.op };
+      if (given(input.domain)) body.domain = input.domain;
+      if (given(input.fromLocalPart)) body.fromLocalPart = input.fromLocalPart;
+      const { host, adapter, id, ref, kind } = await nodeFor(input);
+      requireNewsletters(adapter);
+      const result = await adapter.setNewsletterDomain(kind, id, body);
+      return { ref, host, domain: result.domain };
+    },
+
+    async send_newsletter_issue(input = {}) {
+      refuseReadOnly();
+      if (!Number.isSafeInteger(input.version)) {
+        throw new ClayError('invalid-argument', 'Pass the issue\'s current `version`, as read_newsletter_issue returned it.');
+      }
+      const body = { version: input.version };
+      if (input.sendAt !== undefined && input.sendAt !== null) {
+        if (typeof input.sendAt !== 'string' || !input.sendAt.trim()) {
+          throw new ClayError('invalid-argument', 'Pass sendAt as an ISO 8601 time, or leave it out to send now.');
+        }
+        if (input.audience !== undefined && input.audience !== null) {
+          throw new ClayError('invalid-argument', 'Pass sendAt to schedule or audience to send now, not both.');
+        }
+        body.sendAt = input.sendAt;
+      } else {
+        if (!Number.isSafeInteger(input.audience)) {
+          throw new ClayError('invalid-argument', 'Pass `audience`: the confirmed subscriber count newsletter_status returned.');
+        }
+        body.audience = input.audience;
+      }
+      if (!given(input.issueId)) throw new ClayError('invalid-argument', 'Pass the issue id to send.');
+      const { host, adapter, id, ref, kind } = await nodeFor(input);
+      requireNewsletters(adapter);
+      const result = await adapter.sendNewsletterIssue(kind, id, String(input.issueId), body);
+      return { ref, host, issue: result.issue };
+    },
+
+    async cancel_newsletter_issue(input = {}) {
+      refuseReadOnly();
+      if (!given(input.issueId)) throw new ClayError('invalid-argument', 'Pass the issue id to cancel.');
+      const { host, adapter, id, ref, kind } = await nodeFor(input);
+      requireNewsletters(adapter);
+      const result = await adapter.cancelNewsletterIssue(kind, id, String(input.issueId));
+      return { ref, host, issue: result.issue };
+    },
+
+    async resume_newsletter_issue(input = {}) {
+      refuseReadOnly();
+      if (!given(input.issueId)) throw new ClayError('invalid-argument', 'Pass the issue id to resume.');
+      const { host, adapter, id, ref, kind } = await nodeFor(input);
+      requireNewsletters(adapter);
+      const result = await adapter.resumeNewsletterIssue(kind, id, String(input.issueId));
+      return { ref, host, issue: result.issue };
+    },
+
+    async set_comment_mode(input = {}) {
+      refuseReadOnly();
+      if (input.mode !== 'auto-clean' && input.mode !== 'pre-moderate-all') {
+        throw new ClayError('invalid-argument', 'Say auto-clean or pre-moderate-all.');
+      }
+      if (input.scope !== undefined && input.scope !== 'page' && input.scope !== 'site') {
+        throw new ClayError('invalid-argument', 'Say page or site for the scope.');
+      }
+      const { host, adapter, id, ref, kind } = await nodeFor(input);
+      requireComments(adapter);
+      const body = { mode: input.mode };
+      if (kind === 'documents' && input.scope !== undefined) body.scope = input.scope;
+      const result = await adapter.setCommentMode(kind, id, body);
+      return { ref, host, mode: result.mode, scope: result.scope ?? null };
+    },
     async query_analytics(input = {}) {
       const { host, adapter, id, ref, kind } = await nodeFor(input);
       if (!adapter.analytics) throw new ClayError('host-unavailable', 'Site analytics live on hyperclay.com only.');

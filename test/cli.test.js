@@ -222,6 +222,29 @@ async function startServer() {
       return json(response, 200, { sent: true, operationId: parsed.operationId });
     }
 
+    if (tail.length === 4 && tail[2] === 'newsletter' && tail[3] === 'domain' && request.method === 'POST') {
+      const parsed = JSON.parse(body || '{}');
+      return json(response, 200, {
+        domain: { domain: parsed.domain ?? 'mail.example.com', status: 'pending', records: [{ type: 'TXT', name: '@', value: 'v=spf1 include:mail.example.com' }] },
+        operationId: parsed.operationId,
+      });
+    }
+
+    if (tail.length === 3 && tail[2] === 'newsletter' && request.method === 'POST') {
+      const parsed = JSON.parse(body || '{}');
+      return json(response, 200, { newsletter: { name: parsed.name ?? 'Notes', ...parsed }, operationId: parsed.operationId });
+    }
+
+    if (tail.length === 6 && tail[2] === 'newsletter' && tail[3] === 'issues' && request.method === 'POST') {
+      const parsed = JSON.parse(body || '{}');
+      return json(response, 200, { issue: { id: Number(tail[4]), status: 'queued', ...parsed }, operationId: parsed.operationId });
+    }
+
+    if (tail.length === 4 && tail[2] === 'comments' && tail[3] === 'mode' && request.method === 'POST') {
+      const parsed = JSON.parse(body || '{}');
+      return json(response, 200, { mode: parsed.mode, scope: parsed.scope ?? null, operationId: parsed.operationId });
+    }
+
     if (tail[2] === 'analytics') {
       if (request.method === 'GET') {
         return json(response, 200, {
@@ -458,7 +481,7 @@ test('mcp starts without a key and answers each call with the login hint', async
     try {
       await client.connect(transport);
       const { tools } = await client.listTools();
-      assert.equal(tools.length, 30);
+      assert.equal(tools.length, 36);
 
       const read = await client.callTool({ name: 'read_document', arguments: { document: 'hyperclay:1' } });
       assert.equal(read.isError, true);
@@ -712,6 +735,211 @@ test('newsletter show keeps the issue id after the site', async () => {
 
     const missing = await runCli(['newsletter', 'show', 'hyperclay:123', '--json'], { env: envFor(home, base) });
     assert.equal(missing.code, 1);
+  });
+});
+
+function lastPost(state, pathname) {
+  return state.requests
+    .filter((entry) => entry.method === 'POST' && new URL(entry.url, 'http://localhost').pathname === pathname)
+    .at(-1);
+}
+
+test('newsletter setup maps every setting flag and the welcome file', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const result = await runCli(
+      [
+        'newsletter', 'setup', '--site', 'demos/maya', '--create',
+        '--name', 'Notes', '--from-name', 'Ann', '--reply-to', 'ann@example.com',
+        '--postal-address', '1 Main Street', '--welcome', 'on',
+        '--welcome-subject', 'Welcome', '--welcome-file', '-', '--json',
+      ],
+      { env: envFor(home, base), input: 'Thanks for subscribing.' },
+    );
+
+    assert.equal(result.code, 0, result.stderr);
+    const post = lastPost(state, '/_/agent/v1/sites/42/newsletter');
+    assert.ok(post, 'no newsletter setup post was sent');
+    const body = JSON.parse(post.body);
+    assert.equal(body.op, 'create');
+    assert.equal(body.name, 'Notes');
+    assert.equal(body.fromName, 'Ann');
+    assert.equal(body.replyTo, 'ann@example.com');
+    assert.equal(body.postalAddress, '1 Main Street');
+    assert.equal(body.welcomeEnabled, true);
+    assert.equal(body.welcomeSubject, 'Welcome');
+    assert.equal(body.welcomeSource, 'Thanks for subscribing.');
+    assert.equal(JSON.parse(result.stdout).newsletter.name, 'Notes');
+
+    const saved = await runCli(['newsletter', 'setup', 'hyperclay:123', '--save', '--welcome', 'off', '--json'], { env: envFor(home, base) });
+
+    assert.equal(saved.code, 0, saved.stderr);
+    const savedBody = JSON.parse(lastPost(state, '/_/agent/v1/documents/123/newsletter').body);
+    assert.equal(savedBody.op, 'save');
+    assert.equal(savedBody.welcomeEnabled, false);
+
+    const both = await runCli(['newsletter', 'setup', 'hyperclay:123', '--create', '--save'], { env: envFor(home, base) });
+
+    assert.equal(both.code, 1);
+    assert.match(both.stderr, /Usage: claycli newsletter/);
+  });
+});
+
+test('newsletter send maps --version, --audience and --at, and refuses without an audience or a time', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const now = await runCli(['newsletter', 'send', 'hyperclay:123', '9', '--version', '3', '--audience', '12', '--json'], { env: envFor(home, base) });
+
+    assert.equal(now.code, 0, now.stderr);
+    const sent = lastPost(state, '/_/agent/v1/documents/123/newsletter/issues/9/send');
+    assert.ok(sent, 'no newsletter send post was sent');
+    const sentBody = JSON.parse(sent.body);
+    assert.equal(sentBody.version, 3);
+    assert.equal(sentBody.audience, 12);
+    assert.equal(sentBody.sendAt, undefined);
+
+    const scheduled = await runCli(
+      ['newsletter', 'send', '--site', 'demos/maya', '9', '--version', '3', '--at', '2026-12-20T10:00:00Z', '--json'],
+      { env: envFor(home, base) },
+    );
+
+    assert.equal(scheduled.code, 0, scheduled.stderr);
+    const later = lastPost(state, '/_/agent/v1/sites/42/newsletter/issues/9/send');
+    assert.ok(later, 'no scheduled newsletter send post was sent');
+    const laterBody = JSON.parse(later.body);
+    assert.equal(laterBody.version, 3);
+    assert.equal(laterBody.sendAt, '2026-12-20T10:00:00Z');
+    assert.equal(laterBody.audience, undefined);
+
+    const missing = await runCli(['newsletter', 'send', 'hyperclay:123', '9', '--version', '3'], { env: envFor(home, base) });
+
+    assert.equal(missing.code, 1);
+    assert.match(missing.stderr, /Usage: claycli newsletter/);
+    assert.equal(state.requests.filter((entry) => entry.url.includes('/send')).length, 2);
+  });
+});
+
+test('newsletter domain set passes the domain and --from, and verify sends no domain', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const set = await runCli(['newsletter', 'domain', 'hyperclay:123', 'set', 'mail.example.com', '--from', 'news', '--json'], { env: envFor(home, base) });
+
+    assert.equal(set.code, 0, set.stderr);
+    const posted = lastPost(state, '/_/agent/v1/documents/123/newsletter/domain');
+    assert.ok(posted, 'no newsletter domain post was sent');
+    const body = JSON.parse(posted.body);
+    assert.equal(body.op, 'set');
+    assert.equal(body.domain, 'mail.example.com');
+    assert.equal(body.fromLocalPart, 'news');
+    assert.equal(JSON.parse(set.stdout).domain.records.length, 1);
+
+    const verify = await runCli(['newsletter', 'domain', '--site', 'demos/maya', 'verify', '--json'], { env: envFor(home, base) });
+
+    assert.equal(verify.code, 0, verify.stderr);
+    const checked = JSON.parse(lastPost(state, '/_/agent/v1/sites/42/newsletter/domain').body);
+    assert.equal(checked.op, 'verify');
+    assert.equal(checked.domain, undefined);
+
+    const missing = await runCli(['newsletter', 'domain', 'hyperclay:123', 'set'], { env: envFor(home, base) });
+
+    assert.equal(missing.code, 1);
+    assert.match(missing.stderr, /Usage: claycli newsletter/);
+  });
+});
+
+test('newsletter send refuses a blank --at and sends nothing', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const blank = await runCli(
+      ['newsletter', 'send', 'hyperclay:123', '9', '--version', '3', '--at', ''],
+      { env: envFor(home, base) },
+    );
+
+    assert.equal(blank.code, 1);
+    assert.match(blank.stderr, /Usage: claycli newsletter/);
+
+    const withAudience = await runCli(
+      ['newsletter', 'send', 'hyperclay:123', '9', '--version', '3', '--audience', '120', '--at', ''],
+      { env: envFor(home, base) },
+    );
+
+    assert.equal(withAudience.code, 1);
+    assert.match(withAudience.stderr, /Usage: claycli newsletter/);
+    assert.equal(state.requests.filter((entry) => entry.url.includes('/send')).length, 0);
+  });
+});
+
+test('newsletter send refuses --audience together with --at', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const both = await runCli(
+      ['newsletter', 'send', 'hyperclay:123', '9', '--version', '3', '--audience', '120', '--at', '2026-12-20T10:00:00Z'],
+      { env: envFor(home, base) },
+    );
+
+    assert.equal(both.code, 1);
+    assert.match(both.stderr, /Usage: claycli newsletter/);
+    assert.equal(state.requests.filter((entry) => entry.url.includes('/send')).length, 0);
+  });
+});
+
+test('newsletter domain refuses a word after set and --from on verify', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const extra = await runCli(
+      ['newsletter', 'domain', 'hyperclay:123', 'set', 'mail.example.com', 'hello'],
+      { env: envFor(home, base) },
+    );
+
+    assert.equal(extra.code, 1);
+    assert.match(extra.stderr, /Usage: claycli newsletter/);
+
+    const from = await runCli(
+      ['newsletter', 'domain', 'hyperclay:123', 'verify', '--from', 'hi'],
+      { env: envFor(home, base) },
+    );
+
+    assert.equal(from.code, 1);
+    assert.match(from.stderr, /Usage: claycli newsletter/);
+    assert.equal(state.requests.filter((entry) => entry.url.includes('/newsletter/domain')).length, 0);
+  });
+});
+
+test('newsletter cancel and resume keep the issue id after the site', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const canceled = await runCli(['newsletter', 'cancel', '--site', 'demos/maya', '9', '--json'], { env: envFor(home, base) });
+
+    assert.equal(canceled.code, 0, canceled.stderr);
+    assert.ok(lastPost(state, '/_/agent/v1/sites/42/newsletter/issues/9/cancel'), 'no cancel post was sent');
+
+    const resumed = await runCli(['newsletter', 'resume', 'hyperclay:123', '9', '--json'], { env: envFor(home, base) });
+
+    assert.equal(resumed.code, 0, resumed.stderr);
+    assert.ok(lastPost(state, '/_/agent/v1/documents/123/newsletter/issues/9/resume'), 'no resume post was sent');
+
+    const missing = await runCli(['newsletter', 'cancel', 'hyperclay:123'], { env: envFor(home, base) });
+
+    assert.equal(missing.code, 1);
+    assert.match(missing.stderr, /Usage: claycli newsletter/);
+  });
+});
+
+test('comments mode sends the mode, and --scope only for a document', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const page = await runCli(['comments', 'mode', 'hyperclay:123', 'auto-clean', '--scope', 'site', '--json'], { env: envFor(home, base) });
+
+    assert.equal(page.code, 0, page.stderr);
+    const posted = lastPost(state, '/_/agent/v1/documents/123/comments/mode');
+    assert.ok(posted, 'no comment mode post was sent');
+    const body = JSON.parse(posted.body);
+    assert.equal(body.mode, 'auto-clean');
+    assert.equal(body.scope, 'site');
+
+    const site = await runCli(['comments', 'mode', '--site', 'demos/maya', 'pre-moderate-all', '--scope', 'site', '--json'], { env: envFor(home, base) });
+
+    assert.equal(site.code, 0, site.stderr);
+    const siteBody = JSON.parse(lastPost(state, '/_/agent/v1/sites/42/comments/mode').body);
+    assert.equal(siteBody.mode, 'pre-moderate-all');
+    assert.equal(siteBody.scope, undefined);
+
+    const bad = await runCli(['comments', 'mode', 'hyperclay:123', 'sometimes'], { env: envFor(home, base) });
+
+    assert.equal(bad.code, 1);
+    assert.match(bad.stderr, /Usage: claycli comments/);
   });
 });
 

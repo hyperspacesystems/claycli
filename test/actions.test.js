@@ -64,6 +64,12 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
     createNewsletterDraft: 0,
     updateNewsletterDraft: 0,
     sendNewsletterTest: 0,
+    setupNewsletter: 0,
+    setNewsletterDomain: 0,
+    sendNewsletterIssue: 0,
+    cancelNewsletterIssue: 0,
+    resumeNewsletterIssue: 0,
+    setCommentMode: 0,
     analytics: 0,
     analyticsFunnels: 0,
     analyticsFunnel: 0,
@@ -225,6 +231,39 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
       calls.sendNewsletterTest += 1;
       state.newsletterTest = { kind, id, issueId };
       return { sent: true };
+    },
+    async setupNewsletter(kind, id, body) {
+      calls.setupNewsletter += 1;
+      state.newsletterSetup = { kind, id, body };
+      return { newsletter: { name: 'Notes', ...body } };
+    },
+    async setNewsletterDomain(kind, id, body) {
+      calls.setNewsletterDomain += 1;
+      state.newsletterDomain = { kind, id, body };
+      return { domain: { domain: body.domain ?? 'mail.example.com', records: [] } };
+    },
+    async sendNewsletterIssue(kind, id, issueId, body) {
+      calls.sendNewsletterIssue += 1;
+      state.newsletterSend = { kind, id, issueId, body };
+      return { issue: { id: Number(issueId), status: body.sendAt === undefined ? 'sending' : 'queued' } };
+    },
+    async cancelNewsletterIssue(kind, id, issueId) {
+      calls.cancelNewsletterIssue += 1;
+      state.newsletterCancel = { kind, id, issueId };
+      return { issue: { id: Number(issueId), status: 'canceled' } };
+    },
+    async resumeNewsletterIssue(kind, id, issueId) {
+      calls.resumeNewsletterIssue += 1;
+      state.newsletterResume = { kind, id, issueId };
+      return { issue: { id: Number(issueId), status: 'sending' } };
+    },
+    async listComments() {
+      return { comments: [], nextAfter: null };
+    },
+    async setCommentMode(kind, id, body) {
+      calls.setCommentMode += 1;
+      state.commentMode = { kind, id, body };
+      return { mode: body.mode, scope: body.scope ?? null };
     },
     async analytics(kind, id, report, query) {
       calls.analytics += 1;
@@ -468,7 +507,7 @@ test('update_newsletter_draft needs a version', async () => {
   });
 });
 
-test('read-only refuses the three newsletter writes', async () => {
+test('read-only refuses the newsletter and comment writes', async () => {
   const fake = fakeAdapter();
   const actions = actionsFor(fake, { readOnly: true });
   const document = 'hyperclay:1';
@@ -477,6 +516,12 @@ test('read-only refuses the three newsletter writes', async () => {
     () => actions.create_newsletter_draft({ document, subject: 'Hello' }),
     () => actions.update_newsletter_draft({ document, issueId: '9', subject: 'Hello', version: 2 }),
     () => actions.send_newsletter_test({ document, issueId: '9' }),
+    () => actions.setup_newsletter({ document, op: 'create' }),
+    () => actions.set_newsletter_domain({ document, op: 'set', domain: 'mail.example.com' }),
+    () => actions.send_newsletter_issue({ document, issueId: '9', version: 2, audience: 3 }),
+    () => actions.cancel_newsletter_issue({ document, issueId: '9' }),
+    () => actions.resume_newsletter_issue({ document, issueId: '9' }),
+    () => actions.set_comment_mode({ document, mode: 'auto-clean' }),
   ];
 
   for (const write of writes) {
@@ -489,6 +534,12 @@ test('read-only refuses the three newsletter writes', async () => {
   assert.equal(fake.calls.createNewsletterDraft, 0);
   assert.equal(fake.calls.updateNewsletterDraft, 0);
   assert.equal(fake.calls.sendNewsletterTest, 0);
+  assert.equal(fake.calls.setupNewsletter, 0);
+  assert.equal(fake.calls.setNewsletterDomain, 0);
+  assert.equal(fake.calls.sendNewsletterIssue, 0);
+  assert.equal(fake.calls.cancelNewsletterIssue, 0);
+  assert.equal(fake.calls.resumeNewsletterIssue, 0);
+  assert.equal(fake.calls.setCommentMode, 0);
 
   const status = await actions.newsletter_status({ document });
   assert.equal(status.newsletter.name, 'Notes');
@@ -496,6 +547,183 @@ test('read-only refuses the three newsletter writes', async () => {
   assert.equal(issues.issues[0].subject, 'Hello');
   const read = await actions.read_newsletter_issue({ document, issueId: 9 });
   assert.equal(read.issue.id, 9);
+});
+
+test('setup_newsletter sends only the settings it was given', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  await assert.rejects(actions.setup_newsletter({ document: 'hyperclay:1', op: 'delete' }), (error) => {
+    assert.equal(error.code, 'invalid-argument');
+    assert.equal(error.message, 'Say create or save.');
+    return true;
+  });
+  assert.equal(fake.calls.setupNewsletter, 0);
+
+  const created = await actions.setup_newsletter({
+    site: 'demos/maya',
+    op: 'create',
+    name: 'Notes',
+    fromName: 'Ann',
+    replyTo: 'ann@example.com',
+    postalAddress: '1 Main Street',
+    welcomeEnabled: true,
+    welcomeSubject: 'Welcome',
+    welcomeSource: 'Thanks for subscribing.',
+    audience: 5,
+  });
+
+  assert.equal(created.ref, 'hyperclay:42');
+  assert.equal(created.host, 'hyperclay');
+  assert.equal(created.newsletter.name, 'Notes');
+  assert.deepEqual(fake.state.newsletterSetup, {
+    kind: 'sites',
+    id: '42',
+    body: {
+      op: 'create',
+      name: 'Notes',
+      fromName: 'Ann',
+      replyTo: 'ann@example.com',
+      postalAddress: '1 Main Street',
+      welcomeEnabled: true,
+      welcomeSubject: 'Welcome',
+      welcomeSource: 'Thanks for subscribing.',
+    },
+  });
+});
+
+test('set_newsletter_domain needs a domain to set and passes fromLocalPart', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  await assert.rejects(actions.set_newsletter_domain({ document: 'hyperclay:1', op: 'set' }), (error) => {
+    assert.equal(error.code, 'invalid-argument');
+    return true;
+  });
+  await assert.rejects(actions.set_newsletter_domain({ document: 'hyperclay:1', op: 'remove', domain: 'a.example' }), (error) => {
+    assert.equal(error.code, 'invalid-argument');
+    return true;
+  });
+  assert.equal(fake.calls.setNewsletterDomain, 0);
+
+  const set = await actions.set_newsletter_domain({ document: 'hyperclay:1', op: 'set', domain: 'mail.example.com', fromLocalPart: 'news' });
+  assert.equal(set.domain.domain, 'mail.example.com');
+  assert.deepEqual(fake.state.newsletterDomain, {
+    kind: 'documents',
+    id: '1',
+    body: { op: 'set', domain: 'mail.example.com', fromLocalPart: 'news' },
+  });
+
+  await actions.set_newsletter_domain({ site: 'demos/maya', op: 'verify' });
+  assert.deepEqual(fake.state.newsletterDomain, { kind: 'sites', id: '42', body: { op: 'verify' } });
+});
+
+test('send_newsletter_issue needs an audience to send now', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  await assert.rejects(actions.send_newsletter_issue({ document: 'hyperclay:1', issueId: 9, version: 3 }), (error) => {
+    assert.equal(error.code, 'invalid-argument');
+    assert.match(error.message, /audience/);
+    return true;
+  });
+  assert.equal(fake.calls.sendNewsletterIssue, 0);
+
+  await assert.rejects(actions.send_newsletter_issue({ document: 'hyperclay:1', issueId: 9, audience: 12 }), (error) => {
+    assert.equal(error.code, 'invalid-argument');
+    assert.match(error.message, /version/);
+    return true;
+  });
+  assert.equal(fake.calls.sendNewsletterIssue, 0);
+
+  const sent = await actions.send_newsletter_issue({ document: 'hyperclay:1', issueId: 9, version: 3, audience: 12 });
+  assert.equal(sent.issue.status, 'sending');
+  assert.deepEqual(fake.state.newsletterSend, {
+    kind: 'documents',
+    id: '1',
+    issueId: '9',
+    body: { version: 3, audience: 12 },
+  });
+
+  const scheduled = await actions.send_newsletter_issue({ site: 'demos/maya', issueId: 9, version: 3, sendAt: '2026-12-20T10:00:00Z' });
+  assert.equal(scheduled.issue.status, 'queued');
+  assert.deepEqual(fake.state.newsletterSend, {
+    kind: 'sites',
+    id: '42',
+    issueId: '9',
+    body: { version: 3, sendAt: '2026-12-20T10:00:00Z' },
+  });
+});
+
+test('send_newsletter_issue refuses sendAt together with audience, and a blank sendAt', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  await assert.rejects(
+    actions.send_newsletter_issue({
+      document: 'hyperclay:1',
+      issueId: 9,
+      version: 3,
+      sendAt: '2026-12-20T10:00:00Z',
+      audience: 12,
+    }),
+    (error) => {
+      assert.equal(error.code, 'invalid-argument');
+      return true;
+    },
+  );
+  assert.equal(fake.calls.sendNewsletterIssue, 0);
+
+  await assert.rejects(
+    actions.send_newsletter_issue({ document: 'hyperclay:1', issueId: 9, version: 3, sendAt: '' }),
+    (error) => {
+      assert.equal(error.code, 'invalid-argument');
+      assert.match(error.message, /sendAt/);
+      return true;
+    },
+  );
+  assert.equal(fake.calls.sendNewsletterIssue, 0);
+});
+
+test('cancel_newsletter_issue and resume_newsletter_issue pass the issue id', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  const canceled = await actions.cancel_newsletter_issue({ site: 'demos/maya', issueId: 9 });
+  assert.equal(canceled.issue.status, 'canceled');
+  assert.deepEqual(fake.state.newsletterCancel, { kind: 'sites', id: '42', issueId: '9' });
+
+  const resumed = await actions.resume_newsletter_issue({ document: 'hyperclay:1', issueId: 9 });
+  assert.equal(resumed.issue.status, 'sending');
+  assert.deepEqual(fake.state.newsletterResume, { kind: 'documents', id: '1', issueId: '9' });
+
+  await assert.rejects(actions.cancel_newsletter_issue({ document: 'hyperclay:1' }), (error) => error.code === 'invalid-argument');
+  await assert.rejects(actions.resume_newsletter_issue({ document: 'hyperclay:1' }), (error) => error.code === 'invalid-argument');
+  assert.equal(fake.calls.cancelNewsletterIssue, 1);
+  assert.equal(fake.calls.resumeNewsletterIssue, 1);
+});
+
+test('set_comment_mode sends the mode, and a scope only for a document', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  await assert.rejects(actions.set_comment_mode({ document: 'hyperclay:1', mode: 'auto' }), (error) => {
+    assert.equal(error.code, 'invalid-argument');
+    return true;
+  });
+  await assert.rejects(actions.set_comment_mode({ document: 'hyperclay:1', mode: 'auto-clean', scope: 'thread' }), (error) => {
+    assert.equal(error.code, 'invalid-argument');
+    return true;
+  });
+  assert.equal(fake.calls.setCommentMode, 0);
+
+  const page = await actions.set_comment_mode({ document: 'hyperclay:1', mode: 'pre-moderate-all', scope: 'page' });
+  assert.equal(page.mode, 'pre-moderate-all');
+  assert.equal(page.scope, 'page');
+  assert.deepEqual(fake.state.commentMode, { kind: 'documents', id: '1', body: { mode: 'pre-moderate-all', scope: 'page' } });
+
+  await actions.set_comment_mode({ site: 'demos/maya', mode: 'auto-clean', scope: 'site' });
+  assert.deepEqual(fake.state.commentMode, { kind: 'sites', id: '42', body: { mode: 'auto-clean' } });
 });
 
 test('query_analytics reads a report with its range and breakdown', async () => {
