@@ -177,7 +177,7 @@ const TOOLS = [
     name: 'create_document',
     title: 'Create an HTML file',
     description:
-      'Create a new HTML file at a path in your hyperclay.com account, such as notes/plan.html, with the html you give it. Missing folders are created. Refused if anything already exists at that path. Returns its id (use hyperclay:<id> with the other tools) and etag.',
+      'Create a new HTML file at a path in your hyperclay.com account, such as notes/plan.html, with the html you give it. Missing folders are created. Refused if anything already exists at that path. Returns its id (use hyperclay:<id> with the other tools), its address (url) and etag.',
     inputSchema: {
       path: z.string().min(1).describe('Where to create it, ending in .html, such as notes/plan.html'),
       html: z.string(),

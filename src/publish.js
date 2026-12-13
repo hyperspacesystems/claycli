@@ -7,7 +7,7 @@ import { ClayError } from './errors.js';
 export const MAX_FILES = 2000;
 export const MAX_FOLDER_DEPTH = 5;
 const TOOLING = new Set(['node_modules', 'bower_components', 'CVS']);
-const KEY = /hcak_[0-9a-f]{64}/;
+const KEY = /hc(?:ak|at|rt)_[0-9a-f]{64}/;
 const PAGE = /^[a-z0-9_-]+\.(html|htmlclay)$/;
 const FOLDER = /^[a-z0-9_-]+$/;
 const HTML_LIKE = /\.(htm|shtml|xht|xhtml)$/i;

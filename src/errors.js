@@ -24,7 +24,7 @@ export class ClayError extends Error {
   }
 }
 
-const KEY_PATTERN = /hcak_[0-9a-f]{64}/gi;
+const KEY_PATTERN = /hc(?:ak|at|rt)_[0-9a-f]{64}/gi;
 
 function redactString(text) {
   return text.replace(KEY_PATTERN, (key) => `${key.slice(0, 13)}\u2026`);

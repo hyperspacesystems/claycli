@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { ClayError, asClayError, redact } from '../errors.js';
 
 const KEY_HINT =
-  'Make an agent key in the dashboard (Account, then Agent keys), then run: npx -y @panphora/claycli login';
+  'Not signed in. Run `npx -y @panphora/claycli login --browser` and sign in to hyperclay.com, or paste an agent key into `npx -y @panphora/claycli login`.';
 
 export const HINTS = {
   conflict: 'The file changed after you read it. Read it again and redo the change.',
@@ -30,6 +30,25 @@ export const HINTS = {
   'save-already-applied': 'This change was already saved. Read the file again to see what it holds.',
 };
 
+export const OUTCOME_UNKNOWN_MESSAGE = 'The change may or may not have been saved.';
+export const OUTCOME_UNKNOWN_HINT = 'Read the file again before trying anything else.';
+
+function isTimeout(error) {
+  return error?.name === 'TimeoutError' || error?.cause?.name === 'TimeoutError';
+}
+
+function notSent(error) {
+  const code = error?.code;
+  return code === 'ECONNREFUSED' || code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'ENETUNREACH';
+}
+
+// True when a request that failed may still have reached the host: it timed out, or it failed
+// some other way than a connection that never opened.
+export function SENT_BEFORE_FAILURE(error) {
+  if (isTimeout(error)) return true;
+  return !notSent(error?.cause ?? error);
+}
+
 export function hyperclayClient({
   base,
   getKey,
@@ -52,13 +71,9 @@ export function hyperclayClient({
   }
 
   function lostOutcome() {
-    return new ClayError('outcome-unknown', 'The change may or may not have been saved.', {
-      hint: 'Read the file again before trying anything else.',
+    return new ClayError('outcome-unknown', OUTCOME_UNKNOWN_MESSAGE, {
+      hint: OUTCOME_UNKNOWN_HINT,
     });
-  }
-
-  function isTimeout(error) {
-    return error?.name === 'TimeoutError' || error?.cause?.name === 'TimeoutError';
   }
 
   function tookTooLong() {
@@ -66,11 +81,6 @@ export function hyperclayClient({
       hint: 'Check your connection, then try again.',
       retryable: true,
     });
-  }
-
-  function notSent(error) {
-    const code = error?.code;
-    return code === 'ECONNREFUSED' || code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'ENETUNREACH';
   }
 
   async function request(pathname, { method = 'GET', query = null, body, raw, headers: extra = {}, etag, ifNoneMatch, noEtag = false } = {}) {
@@ -112,7 +122,7 @@ export function hyperclayClient({
         throw tookTooLong();
       }
       const cause = error?.cause ?? error;
-      if (write && !notSent(cause)) throw lostOutcome();
+      if (write && SENT_BEFORE_FAILURE(error)) throw lostOutcome();
       throw asClayError(cause);
     }
 

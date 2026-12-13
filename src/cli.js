@@ -3,7 +3,8 @@ import { createRequire } from 'node:module';
 import readline from 'node:readline';
 
 import { ClayError, asClayError, exitCode, redact } from './errors.js';
-import { baseUrl, isAgentKey, readKey, removeKey, saveKey } from './credentials.js';
+import { baseUrl, isAgentKey, readCredential, readSavedCredential, removeKey, saveKey } from './credentials.js';
+import { browserLogin, listenLogin, openBrowser, pendingPath, revokeCredential, startLogin, waitLogin } from './oauth.js';
 import { whoami } from './hosts/whoami.js';
 import { runMcp } from './mcp.js';
 import { buildActions } from './runtime.js';
@@ -14,7 +15,7 @@ const VERSION = require('../package.json').version;
 const USAGE = `claycli lets AI agents read and edit your hyperclay.com HTML files.
 
 Usage:
-  claycli login [--hyperclay-url <url>]
+  claycli login [--browser | --start | --wait] [--hyperclay-url <url>]
   claycli logout [--hyperclay-url <url>]
   claycli status [--hyperclay-url <url>] [--json]
   claycli mcp [--read-only] [--hosts <a,b>]
@@ -57,12 +58,12 @@ Your agent key is only read from stdin or the CLAY_CLI_KEY environment variable.
 `;
 
 const NOT_SIGNED_IN =
-  'Not signed in. Make an agent key in the dashboard (Account, then Agent keys), then run: npx -y @panphora/claycli login';
+  'Not signed in. Run `npx -y @panphora/claycli login --browser` and sign in to hyperclay.com, or paste an agent key into `npx -y @panphora/claycli login`.';
 
 const KEY_COMMAND_LINE =
   'Do not put the key on the command line: it would be saved in your shell history. Run `claycli login` and paste it.';
 
-const KEY_IN_ARGV = /hcak_[0-9a-f]{64}/i;
+const KEY_IN_ARGV = /hc(?:ak|at|rt)_[0-9a-f]{64}/i;
 
 const SCOPES = {
   all: 'everything',
@@ -140,7 +141,39 @@ function expiresLabel(expiresAt) {
 }
 
 async function login(argv, { stdin, stdout, stderr, env }) {
-  const { flags, positionals } = parseArgv(argv);
+  const mode = ['--browser', '--start', '--wait', '--listen'].find((flag) => argv.includes(flag));
+  const nonceAt = argv.indexOf('--nonce');
+  const nonce = nonceAt === -1 ? null : argv[nonceAt + 1] ?? null;
+  const dropped = new Set(nonceAt === -1 ? [] : [nonceAt, nonceAt + 1]);
+  const { flags, positionals } = parseArgv(argv.filter((arg, index) => arg !== mode && !dropped.has(index)));
+  if (mode) {
+    if (positionals.length) throw new ClayError('invalid-argument', 'Usage: claycli login [--browser | --start | --wait] [--hyperclay-url <url>]');
+    const base = baseUrl({ flag: flags.url, env });
+    if (mode === '--listen') {
+      await listenLogin(base, { env, nonce });
+      return 0;
+    }
+    if (mode === '--start') {
+      const url = await startLogin(base, { env });
+      if (flags.json) stdout.write(`${JSON.stringify({ status: 'waiting', url }, null, 2)}\n`);
+      else stdout.write(`Opened ${url}\nIf no browser window opened, open that address yourself. Then run: npx -y @panphora/claycli login --wait\n`);
+      return 0;
+    }
+    if (mode === '--wait') {
+      const status = await waitLogin(base, { env });
+      if (flags.json) stdout.write(`${JSON.stringify({ status }, null, 2)}\n`);
+      else stdout.write(status === 'signed-in' ? 'signed in\n' : 'waiting\n');
+      return 0;
+    }
+    await browserLogin(base, {
+      env,
+      open: openBrowser,
+      onUrl: (url) => stdout.write(`Opening ${url}\nIf no browser window opens, open that address yourself.\n`),
+    });
+    if (flags.json) stdout.write(`${JSON.stringify({ status: 'signed-in' }, null, 2)}\n`);
+    else stdout.write('signed in\n');
+    return 0;
+  }
   if (positionals.length) {
     throw new ClayError('invalid-argument', KEY_COMMAND_LINE);
   }
@@ -165,6 +198,9 @@ async function login(argv, { stdin, stdout, stderr, env }) {
 async function logout(argv, { stdout, env }) {
   const { flags } = parseArgv(argv);
   const base = baseUrl({ flag: flags.url, env });
+  const credential = await readSavedCredential(base, env).catch(() => null);
+  if (credential?.kind === 'oauth') await revokeCredential(base, credential);
+  await fs.rm(pendingPath(env), { force: true });
   const removed = await removeKey(base, env);
   if (flags.json) {
     stdout.write(`${JSON.stringify({ removed }, null, 2)}\n`);
@@ -177,10 +213,16 @@ async function logout(argv, { stdout, env }) {
 async function status(argv, { stdout, env }) {
   const { flags } = parseArgv(argv);
   const base = baseUrl({ flag: flags.url, env });
-  const key = await readKey(base, env);
-  if (!key) {
+  const credential = await readCredential(base, env);
+  if (!credential) {
     throw new ClayError('key-missing', NOT_SIGNED_IN);
   }
+  if (credential.kind === 'oauth') {
+    if (flags.json) stdout.write(`${JSON.stringify({ signedIn: true, through: 'browser', base }, null, 2)}\n`);
+    else stdout.write(`Signed in to ${base} through the browser.\n`);
+    return 0;
+  }
+  const key = credential.key;
   const info = await whoami(base, key);
   if (flags.json) {
     stdout.write(`${JSON.stringify({ person: info.person, key: info.key }, null, 2)}\n`);

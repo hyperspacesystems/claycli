@@ -487,7 +487,7 @@ test('mcp starts without a key and answers each call with the login hint', async
       assert.equal(read.isError, true);
       assert.equal(read.structuredContent.error.code, 'key-missing');
       assert.match(read.structuredContent.error.hint, /login/);
-      assert.match(read.structuredContent.error.hint, /Agent keys/);
+      assert.match(read.structuredContent.error.hint, /--browser/);
     } finally {
       await client.close();
     }

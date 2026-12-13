@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,6 +16,13 @@ const ENV_PREFIXES = ['CLAY_CLI_', 'CLAY_AGENT_'];
 
 export function isAgentKey(key) {
   return KEY_PATTERN.test(String(key ?? ''));
+}
+
+function oauthEntry(entry) {
+  if (entry?.kind !== 'oauth') return null;
+  const { clientId, accessToken, refreshToken, expiresAt } = entry;
+  if (![clientId, accessToken, refreshToken, expiresAt].every((value) => typeof value === 'string' && value)) return null;
+  return { kind: 'oauth', clientId, accessToken, refreshToken, expiresAt };
 }
 
 export function homeDir(env = process.env) {
@@ -79,7 +87,7 @@ function unreadable(file) {
   });
 }
 
-async function readStore(file) {
+export async function readPrivateJson(file) {
   let text;
   try {
     text = await fs.readFile(file, 'utf8');
@@ -97,11 +105,11 @@ async function readStore(file) {
   return data;
 }
 
-async function writeStore(file, data) {
+export async function writePrivateJson(file, data) {
   const dir = path.dirname(file);
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   await fs.chmod(dir, 0o700);
-  const temp = path.join(dir, `.credentials-${process.pid}-${Date.now()}.json`);
+  const temp = path.join(dir, `.credentials-${process.pid}-${randomBytes(6).toString('hex')}.json`);
   await fs.writeFile(temp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
   await fs.chmod(temp, 0o600);
   await fs.rename(temp, file);
@@ -116,25 +124,52 @@ function checkedKey(key, source) {
   return key;
 }
 
-export async function readKey(base, env = process.env) {
+// What this host is signed in with: an agent key (from CLAY_CLI_KEY or a saved entry) or a browser sign-in.
+export async function readCredential(base, env = process.env) {
   if (base === baseUrl({ env })) {
     const variable = fromEnv(env, 'KEY');
-    if (variable) return checkedKey(variable.value, variable.name);
+    if (variable) return { kind: 'key', key: checkedKey(variable.value, variable.name) };
   }
+  return readSavedCredential(base, env);
+}
+
+// What the saved files say this host is signed in with, ignoring CLAY_CLI_KEY.
+export async function readSavedCredential(base, env = process.env) {
   for (const file of credentialsPaths(env)) {
-    const key = (await readStore(file))?.hosts?.[base]?.key;
-    if (typeof key === 'string' && key) return checkedKey(key.trim(), 'The saved key');
+    const entry = (await readPrivateJson(file))?.hosts?.[base];
+    if (typeof entry?.key === 'string' && entry.key) return { kind: 'key', key: checkedKey(entry.key.trim(), 'The saved key') };
+    const oauth = oauthEntry(entry);
+    if (oauth) return oauth;
   }
   return null;
+}
+
+// Saves a refreshed browser sign-in only while the file still holds the sign-in it was refreshed
+// from, so a sign-in or key that another claycli process saved meanwhile is not written over.
+export async function saveRefreshed(base, entry, fromRefreshToken, env = process.env) {
+  const file = credentialsPath(env);
+  const existing = await readPrivateJson(file);
+  if (existing?.hosts?.[base]?.refreshToken !== fromRefreshToken) return false;
+  await writePrivateJson(file, { v: 1, hosts: { ...existing.hosts, [base]: entry } });
+  return true;
+}
+
+export async function readKey(base, env = process.env) {
+  const credential = await readCredential(base, env);
+  return credential?.kind === 'key' ? credential.key : null;
 }
 
 export async function saveKey(base, key, env = process.env) {
   if (!isAgentKey(key)) {
     throw new ClayError('invalid-key', 'That is not an agent key. Copy it from the dashboard: it starts with hcak_.');
   }
+  await saveCredential(base, { key }, env);
+}
+
+export async function saveCredential(base, entry, env = process.env) {
   const file = credentialsPath(env);
-  const existing = await readStore(file);
-  await writeStore(file, { v: 1, hosts: { ...(existing?.hosts || {}), [base]: { key } } });
+  const existing = await readPrivateJson(file);
+  await writePrivateJson(file, { v: 1, hosts: { ...(existing?.hosts || {}), [base]: entry } });
 }
 
 // Sign-out clears the key from every file it can read before it reports one it could not.
@@ -143,10 +178,10 @@ export async function removeKey(base, env = process.env) {
   let failure = null;
   for (const file of credentialsPaths(env)) {
     try {
-      const existing = await readStore(file);
+      const existing = await readPrivateJson(file);
       if (!existing?.hosts || !(base in existing.hosts)) continue;
       delete existing.hosts[base];
-      await writeStore(file, { v: 1, hosts: existing.hosts });
+      await writePrivateJson(file, { v: 1, hosts: existing.hosts });
       removed = true;
     } catch (error) {
       failure ??= error;

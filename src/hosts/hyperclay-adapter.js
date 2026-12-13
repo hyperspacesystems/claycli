@@ -50,7 +50,7 @@ export function hyperclayAdapter(client) {
   async function list({ where, cursor } = {}) {
     const query = { cursor };
     if (where !== undefined && where !== null && where !== '') {
-      if (String(where).includes('hcak_')) {
+      if (/hc(?:ak|at|rt)_/.test(String(where))) {
         throw new ClayError('invalid-argument', 'Do not put an agent key in a file search.');
       }
       if (PLAIN_USERNAME.test(where)) query.account = where;

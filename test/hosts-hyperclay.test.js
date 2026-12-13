@@ -519,7 +519,7 @@ test('no key is key-missing per request and sends nothing', async () => {
     await assert.rejects(api.read('doc_1'), (error) => {
       assert.equal(error.code, 'key-missing');
       assert.equal(error.message, 'Not signed in to hyperclay.com.');
-      assert.match(error.hint, /Agent keys/);
+      assert.match(error.hint, /--browser/);
       return true;
     });
     assert.equal(server.state.requests.length, 0);

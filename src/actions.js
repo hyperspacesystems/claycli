@@ -8,7 +8,7 @@ import { range as sliceRange, select as selectMatches } from './html/select.js';
 import { planPublish, readLocal, runPublish, walkFolder } from './publish.js';
 import { createSession } from './session.js';
 
-const KEY_PATTERN = /hcak_[0-9a-f]{64}/;
+const KEY_PATTERN = /hc(?:ak|at|rt)_[0-9a-f]{64}/;
 const TOO_LARGE_HINT =
   'Use outline_document to see its structure, find_in_document to locate text, or read_document with select or range to read part of it.';
 
@@ -638,7 +638,7 @@ export function createActions({ adapters, resolve, session = createSession(), re
       }
       const { host, adapter } = hyperclayAdapterFor(input, 'putFile');
       const written = await adapter.putFile(filePath, Buffer.from(String(input.html ?? ''), 'utf8'), { create: true, account: input.account });
-      return { host, ref: `hyperclay:${written.id}`, id: written.id, path: written.path, etag: written.etag, size: written.size, folders: written.folders ?? [] };
+      return { host, ref: `hyperclay:${written.id}`, id: written.id, path: written.path, ...(written.url ? { url: written.url } : {}), etag: written.etag, size: written.size, folders: written.folders ?? [] };
     },
 
     async publish_site(input = {}) {

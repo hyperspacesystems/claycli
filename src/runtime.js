@@ -1,10 +1,11 @@
 import { createActions } from './actions.js';
-import { baseUrl, readKey } from './credentials.js';
+import { baseUrl, readCredential, readKey } from './credentials.js';
 import { discover } from './discovery.js';
 import { ClayError } from './errors.js';
 import { htmlClayAdapter, htmlClayClient } from './hosts/htmlclay.js';
 import { hyperclayAdapter } from './hosts/hyperclay-adapter.js';
 import { hyperclayClient } from './hosts/hyperclay.js';
+import { forwardHyperclay, hostedMcpCaller } from './hosts/hyperclay-mcp.js';
 import { resolveTarget } from './target.js';
 
 const DEFAULT_HOSTS = ['hyperclay', 'htmlclay', 'local'];
@@ -16,6 +17,7 @@ export async function buildActions({
   explicitEtag = false,
   hosts = DEFAULT_HOSTS,
   hyperclayUrl = null,
+  fetchImpl = fetch,
 } = {}) {
   const base = baseUrl({ flag: hyperclayUrl, env });
   const adapters = {};
@@ -48,5 +50,9 @@ export async function buildActions({
     return target;
   }
 
-  return createActions({ adapters, resolve, readOnly, explicitEtag, cwd });
+  const actions = createActions({ adapters, resolve, readOnly, explicitEtag, cwd });
+  if (!hosts.includes('hyperclay')) return actions;
+  const call = hostedMcpCaller({ base, env, fetchImpl });
+  const isBrowserSignIn = async () => (await readCredential(base, env).catch(() => null))?.kind === 'oauth';
+  return forwardHyperclay(actions, { call, resolve, isBrowserSignIn, readOnly, explicitEtag });
 }

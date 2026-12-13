@@ -6,7 +6,7 @@ const SITE_HINT =
 export function parseSiteTarget(value) {
   const text = typeof value === 'string' ? value.trim() : '';
   if (!text) throw new ClayError('invalid-argument', 'Name a site.', { hint: SITE_HINT });
-  if (text.includes('hcak_')) throw new ClayError('invalid-argument', 'Do not put an agent key in a site name.');
+  if (/hc(?:ak|at|rt)_/.test(text)) throw new ClayError('invalid-argument', 'Do not put an agent key in a site name.');
   const ref = /^hyperclay:(\d+)$/.exec(text);
   if (ref) return { id: ref[1] };
   if (/^https?:\/\//i.test(text)) {
