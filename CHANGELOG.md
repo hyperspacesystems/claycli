@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.12.0] - 2026-12-13
+
+### Added
+- `claycli login --browser` signs in through the browser (`--start` and `--wait` split it into two steps for an agent), and calls to hyperclay.com go to its `/mcp` endpoint with that sign-in.
+
 ## [0.11.0] - 2026-12-11
 
 ### Added
