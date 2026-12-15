@@ -252,7 +252,7 @@ const COMMAND_USAGE = {
   share: 'Usage: claycli share (status <document> | create <document> (view | edit))',
   comments: 'Usage: claycli comments (list (<document> | --site <site>) [--status <status>] [--thread <name>] [--after <id>] [--limit <n>] | (approve | reject | restore | delete) <document> <id...> | reply <document> <id> --body <text> | mode (<document> | --site <site>) (auto-clean | pre-moderate-all) [--scope page|site])',
   newsletter: 'Usage: claycli newsletter ((status | issues) (<document> | --site <site>) | (show | test) (<document> | --site <site>) <issue> | draft (<document> | --site <site>) [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->] [--from-page <document>] | update (<document> | --site <site>) <issue> --version <n> [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->] | setup (<document> | --site <site>) (--create | --save) [--name <text>] [--from-name <text>] [--reply-to <email>] [--postal-address <text>] [--welcome on|off] [--welcome-subject <text>] [--welcome-file <path|->] | domain (<document> | --site <site>) (set <domain> [--from <local part>] | verify) | send (<document> | --site <site>) <issue> --version <n> (--audience <n> | --at <ISO time>) | (cancel | resume) (<document> | --site <site>) <issue>)',
-  analytics: 'Usage: claycli analytics (<document> | --site <site>) (summary | timeseries | pages | sources | scroll | sections | goals | funnel | funnels | frustration | errors | vitals) [--days <n> | --from <YYYY-MM-DD> --to <YYYY-MM-DD>] [--dim <name>] [--page <document>] [--steps <file|->] [--window <minutes>]',
+  analytics: 'Usage: claycli analytics (<document> | --site <site>) (summary | timeseries | pages | sources | scroll | sections | goals | funnel | funnels | frustration | errors | vitals | crawlers) [--days <n> | --from <YYYY-MM-DD> --to <YYYY-MM-DD>] [--dim <name>] [--page <document>] [--steps <file|->] [--window <minutes>]',
   publish: 'Usage: claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--dry-run]',
   mcp: 'Usage: claycli mcp [--read-only] [--hosts <a,b>]',
 };
@@ -766,7 +766,7 @@ async function newsletterCommand(argv, context) {
   return 0;
 }
 
-const ANALYTICS_REPORTS = ['summary', 'timeseries', 'pages', 'sources', 'scroll', 'sections', 'goals', 'funnel', 'funnels', 'frustration', 'errors', 'vitals'];
+const ANALYTICS_REPORTS = ['summary', 'timeseries', 'pages', 'sources', 'scroll', 'sections', 'goals', 'funnel', 'funnels', 'frustration', 'errors', 'vitals', 'crawlers'];
 
 async function analyticsCommand(argv, context) {
   const usage = COMMAND_USAGE.analytics;
