@@ -4,6 +4,7 @@
 
 ### Added
 - `claycli login --browser` signs in through the browser (`--start` and `--wait` split it into two steps for an agent), and calls to hyperclay.com go to its `/mcp` endpoint with that sign-in.
+- `claycli analytics` and the `query_analytics` MCP tool report crawler and AI bot visits (`crawlers`).
 
 ## [0.11.0] - 2026-12-11
 
