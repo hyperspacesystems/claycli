@@ -5,6 +5,8 @@ import { ClayError, asClayError, redact } from '../errors.js';
 const KEY_HINT =
   'Not signed in. Run `npx -y @panphora/claycli login --browser` and sign in to hyperclay.com, or paste an agent key into `npx -y @panphora/claycli login`.';
 
+const TRASH_IN_DASHBOARD = 'A person can still move it to the Trash in the dashboard.';
+
 export const HINTS = {
   conflict: 'The file changed after you read it. Read it again and redo the change.',
   'precondition-required': 'Read the file first, then send its etag.',
@@ -28,6 +30,16 @@ export const HINTS = {
   'recovery-unavailable': 'Nothing was written. Send the same change again in a moment.',
   'operation-reused': 'Send each new change with a new operation id.',
   'save-already-applied': 'This change was already saved. Read the file again to see what it holds.',
+  'trash-not-allowed': 'Make an agent key with "Can move files to Trash" in the dashboard under Agent keys (existing keys cannot be edited), then run `claycli login` and paste it.',
+  'not-in-a-site': TRASH_IN_DASHBOARD,
+  'site-json': TRASH_IN_DASHBOARD,
+  'site-home': TRASH_IN_DASHBOARD,
+  'has-address': TRASH_IN_DASHBOARD,
+  'has-newsletter': TRASH_IN_DASHBOARD,
+  'is-folder': TRASH_IN_DASHBOARD,
+  'not-in-trash': 'List the Trash again to see what can be restored.',
+  'parent-missing': 'Restore the folder it was in from the Trash in the dashboard first, then restore this file.',
+  'name-taken': 'Move or rename what is at that path now, then restore this file again.',
 };
 
 export const OUTCOME_UNKNOWN_MESSAGE = 'The change may or may not have been saved.';
@@ -56,6 +68,9 @@ export function hyperclayClient({
   timeoutMs = 30000,
   label = 'hyperclay.com',
   requireKey = true,
+  // Called with a bearer the host answered 401; answers a newer one to send the request once more, or
+  // null. A browser sign-in's access token is refreshed this way (runtime.js); an agent key never is.
+  renewKey = null,
   hints = HINTS,
   noLane = 'This host does not have agent keys turned on.',
 } = {}) {
@@ -83,7 +98,7 @@ export function hyperclayClient({
     });
   }
 
-  async function request(pathname, { method = 'GET', query = null, body, raw, headers: extra = {}, etag, ifNoneMatch, noEtag = false } = {}) {
+  async function request(pathname, { method = 'GET', query = null, body, raw, headers: extra = {}, etag, ifNoneMatch, noEtag = false, withEtag = false } = {}) {
     const key = getKey ? await getKey() : null;
     if (!key && requireKey) {
       throw new ClayError('key-missing', 'Not signed in to hyperclay.com.', { hint: KEY_HINT });
@@ -99,31 +114,42 @@ export function hyperclayClient({
       }
     }
 
-    const headers = { Accept: 'application/json' };
-    if (key) headers.Authorization = `Bearer ${key}`;
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
-    if (raw !== undefined) headers['Content-Type'] = 'application/octet-stream';
-    if (etag) headers['If-Match'] = etag;
-    if (ifNoneMatch) headers['If-None-Match'] = ifNoneMatch;
-    Object.assign(headers, extra);
-
-    let response;
-    try {
-      response = await fetchImpl(url, {
-        method,
-        headers,
-        body: raw !== undefined ? raw : body === undefined ? undefined : JSON.stringify(body),
-        redirect: 'error',
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-    } catch (error) {
-      if (isTimeout(error)) {
-        if (write) throw lostOutcome();
-        throw tookTooLong();
+    async function send(bearer) {
+      const headers = { Accept: 'application/json' };
+      if (bearer) headers.Authorization = `Bearer ${bearer}`;
+      if (body !== undefined) headers['Content-Type'] = 'application/json';
+      if (raw !== undefined) headers['Content-Type'] = 'application/octet-stream';
+      if (etag) headers['If-Match'] = etag;
+      if (ifNoneMatch) headers['If-None-Match'] = ifNoneMatch;
+      Object.assign(headers, extra);
+      try {
+        return await fetchImpl(url, {
+          method,
+          headers,
+          body: raw !== undefined ? raw : body === undefined ? undefined : JSON.stringify(body),
+          redirect: 'error',
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      } catch (error) {
+        if (isTimeout(error)) {
+          if (write) throw lostOutcome();
+          throw tookTooLong();
+        }
+        const cause = error?.cause ?? error;
+        if (write && SENT_BEFORE_FAILURE(error)) throw lostOutcome();
+        throw asClayError(cause);
       }
-      const cause = error?.cause ?? error;
-      if (write && SENT_BEFORE_FAILURE(error)) throw lostOutcome();
-      throw asClayError(cause);
+    }
+
+    let response = await send(key);
+    // A 401 is answered before the host does anything, so sending the same request again with a
+    // newer bearer cannot apply a write twice.
+    if (response.status === 401 && key && renewKey) {
+      const next = await renewKey(key);
+      if (next && next !== key) {
+        await response.arrayBuffer().catch(() => null);
+        response = await send(next);
+      }
     }
 
     let text;
@@ -157,6 +183,7 @@ export function hyperclayClient({
           status: response.status,
         });
       }
+      if (withEtag) return { data: parsed, etag: response.headers.get('etag') ?? null };
       if (write && !noEtag && typeof parsed.etag !== 'string') throw lostOutcome();
       return parsed;
     }
@@ -195,15 +222,21 @@ export function hyperclayClient({
     });
   }
 
-  let offered = null;
-  async function features() {
-    offered ??= request('/whoami').then((answer) => (Array.isArray(answer?.features) ? answer.features : []));
+  // The key's view and the server's features, asked once per process.
+  let known = null;
+  async function whoami() {
+    known ??= request('/whoami');
     try {
-      return await offered;
+      return await known;
     } catch (error) {
-      offered = null;
+      known = null;
       throw error;
     }
+  }
+
+  async function features() {
+    const answer = await whoami();
+    return Array.isArray(answer?.features) ? answer.features : [];
   }
 
   async function etagFreeWrite(pathname, body, check) {
@@ -265,9 +298,23 @@ export function hyperclayClient({
     },
 
     features,
+    whoami,
 
     listSites({ account, path, url, cursor } = {}) {
       return request('/sites', { query: { account, path, url, cursor } });
+    },
+
+    readSiteData(id) {
+      return request(`/sites/${encodeURIComponent(id)}/site-data`, { withEtag: true });
+    },
+
+    async writeSiteData(id, { data, replace = false, etag } = {}) {
+      const match = requireEtag('Writing site data', etag);
+      return request(`/sites/${encodeURIComponent(id)}/site-data`, {
+        method: replace ? 'PUT' : 'POST',
+        etag: match,
+        body: data,
+      });
     },
 
     claimSiteSubdomain(id, subdomain) {
@@ -289,6 +336,23 @@ export function hyperclayClient({
         etag: create ? undefined : etag,
         ifNoneMatch: create ? '*' : undefined,
       });
+    },
+
+    // DELETE /files moves one file to the Trash; it never deletes for good. The answer must say it
+    // was trashed, or the outcome is unknown.
+    async trashFile(filePath, { account, etag } = {}) {
+      const match = requireEtag('Moving a file to the Trash', etag);
+      const answer = await request('/files', { method: 'DELETE', query: { account, path: filePath }, etag: match, noEtag: true });
+      if (answer?.trashed !== true) throw lostOutcome();
+      return answer;
+    },
+
+    listTrash({ account, path, cursor } = {}) {
+      return request('/trash', { query: { account, path, cursor } });
+    },
+
+    restoreFromTrash(id) {
+      return etagFreeWrite(`/trash/${encodeURIComponent(id)}/restore`, {}, (answer) => answer?.restored === true);
     },
 
     addDomain(kind, id, { domain, alsoWww = false } = {}) {

@@ -172,6 +172,7 @@ const READ_TOOLS = [
   'read_version',
   'list_sites',
   'list_files',
+  'list_trash',
   'domain_status',
   'list_comments',
   'newsletter_status',
@@ -196,6 +197,9 @@ const ANNOTATIONS = {
   claim_subdomain: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   list_sites: { readOnlyHint: true, openWorldHint: false },
   list_files: { readOnlyHint: true, openWorldHint: false },
+  trash_file: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  list_trash: { readOnlyHint: true, openWorldHint: false },
+  restore_from_trash: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   domain_status: { readOnlyHint: true, openWorldHint: false },
   add_domain: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   share_status: { readOnlyHint: true, openWorldHint: false },
@@ -219,13 +223,13 @@ const ANNOTATIONS = {
   publish_site: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
 };
 
-test('the server lists thirty-six tools with their annotations', async () => {
+test('the server lists thirty-nine tools with their annotations', async () => {
   const { actions } = actionsFor();
   const session = await connect({ actions });
   try {
     const { tools } = await session.client.listTools();
 
-    assert.equal(tools.length, 36);
+    assert.equal(tools.length, 39);
     assert.deepEqual(tools.map((tool) => tool.name).sort(), Object.keys(ANNOTATIONS).sort());
     for (const tool of tools) {
       assert.deepEqual(tool.annotations, ANNOTATIONS[tool.name], tool.name);
@@ -247,7 +251,7 @@ test('the server tells clients its name is claycli', async () => {
   }
 });
 
-test('read-only registers exactly the fifteen read tools', async () => {
+test('read-only registers exactly the sixteen read tools', async () => {
   const { actions } = actionsFor({ readOnly: true });
   const session = await connect({ actions, readOnly: true });
   try {

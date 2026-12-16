@@ -10,11 +10,12 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
-import { saveKey } from '../src/credentials.js';
+import { saveCredential, saveKey } from '../src/credentials.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = path.join(ROOT, 'bin', 'claycli.js');
 const KEY = `hcak_${'d'.repeat(64)}`;
+const ACCESS = `hcat_${'a'.repeat(64)}`;
 const HTML = '<!doctype html><html><body><h1>Cat</h1></body></html>';
 
 async function startServer() {
@@ -26,6 +27,11 @@ async function startServer() {
     requests: [],
     next: null,
     claimError: null,
+    sitePagesFailed: [],
+    canSendNewsletters: undefined,
+    canTrashFiles: undefined,
+    remoteFiles: [],
+    trashError: null,
   };
 
   function json(response, status, body) {
@@ -86,7 +92,17 @@ async function startServer() {
 
     if (request.method === 'GET' && tail.length === 1 && tail[0] === 'whoami') {
       return json(response, 200, {
-        features: ['sites', 'folder-subdomain', 'custom-domains', 'files', 'file-writes', 'share-links', 'public-comments', 'newsletters', 'site-analytics'],
+        person: { username: 'acct_1' },
+        key: {
+          name: 'Agent',
+          prefix: 'hcak',
+          access: 'read-write',
+          scope: { kind: 'all' },
+          expiresAt: null,
+          ...(state.canSendNewsletters === undefined ? {} : { canSendNewsletters: state.canSendNewsletters }),
+          ...(state.canTrashFiles === undefined ? {} : { canTrashFiles: state.canTrashFiles }),
+        },
+        features: ['sites', 'site-data', 'folder-subdomain', 'custom-domains', 'files', 'file-writes', 'share-links', 'public-comments', 'newsletters', 'site-analytics', 'trash'],
       });
     }
 
@@ -95,6 +111,22 @@ async function startServer() {
         sites: [{ id: 42, ref: 'hyperclay:42', path: 'demos/maya', url: 'https://maya.hyperclay.com' }],
         nextCursor: null,
       });
+    }
+
+    if (tail.length === 3 && tail[0] === 'sites' && tail[2] === 'site-data') {
+      if (request.method === 'GET') {
+        response.writeHead(200, { 'content-type': 'application/json', etag: 'S1' });
+        return response.end(JSON.stringify({ name: 'Maya', nav: [] }));
+      }
+      if (request.method === 'POST' || request.method === 'PUT') {
+        const parsed = JSON.parse(body || '{}');
+        state.siteWrite = { method: request.method, body: parsed, ifMatch: request.headers['if-match'] };
+        return json(response, 200, {
+          etag: 'S2',
+          changed: true,
+          pages: { updated: 1, failed: state.sitePagesFailed },
+        });
+      }
     }
 
     if (request.method === 'PUT' && tail.length === 1 && tail[0] === 'files') {
@@ -115,9 +147,27 @@ async function startServer() {
       return json(response, 200, {
         account: 'acct_1',
         path: url.searchParams.get('path') ?? '',
-        files: [],
+        files: state.remoteFiles,
         nextCursor: null,
       });
+    }
+
+    if (request.method === 'DELETE' && tail.length === 1 && tail[0] === 'files') {
+      if (state.trashError) return json(response, state.trashError.status, { error: state.trashError.error });
+      return json(response, 200, { id: 5, kind: 'file', path: url.searchParams.get('path'), trashed: true, restoreBy: '2027-01-14T12:00:00.000Z' });
+    }
+
+    if (request.method === 'GET' && tail.length === 1 && tail[0] === 'trash') {
+      return json(response, 200, {
+        account: 'acct_1',
+        path: url.searchParams.get('path') ?? '',
+        items: [{ id: 5, kind: 'file', path: 'demos/maya/old.css', deletedAt: '2026-12-15T12:00:00.000Z', restoreBy: '2027-01-14T12:00:00.000Z', recoverable: true }],
+        nextCursor: null,
+      });
+    }
+
+    if (request.method === 'POST' && tail.length === 3 && tail[0] === 'trash' && tail[2] === 'restore') {
+      return json(response, 200, { id: Number(tail[1]), kind: 'file', path: 'demos/maya/old.css', etag: 'F1', size: 3, restored: true, warnings: [] });
     }
 
     if (request.method === 'POST' && tail.length === 3 && tail[0] === 'sites' && tail[2] === 'subdomain') {
@@ -332,6 +382,18 @@ async function withServer(fn) {
   }
 }
 
+// A saved browser sign-in whose access token is good for an hour, and no agent key anywhere.
+async function browserEnv(home, base) {
+  await saveCredential(base, {
+    kind: 'oauth',
+    clientId: 'hcoc_test',
+    accessToken: ACCESS,
+    refreshToken: `hcrt_${'e'.repeat(64)}`,
+    expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+  }, { HOME: home });
+  return { HOME: home, CLAY_CLI_URL: base };
+}
+
 function envFor(home, base, extra = {}) {
   return { HOME: home, CLAY_CLI_URL: base, CLAY_CLI_KEY: KEY, ...extra };
 }
@@ -481,7 +543,7 @@ test('mcp starts without a key and answers each call with the login hint', async
     try {
       await client.connect(transport);
       const { tools } = await client.listTools();
-      assert.equal(tools.length, 36);
+      assert.equal(tools.length, 39);
 
       const read = await client.callTool({ name: 'read_document', arguments: { document: 'hyperclay:1' } });
       assert.equal(read.isError, true);
@@ -990,6 +1052,110 @@ test('files sends the folder path to the files endpoint', async () => {
   });
 });
 
+test('data --site --write --replace-all sends PUT to the site data route and a document target is a usage error', async () => {
+  await withServer(async ({ base, home, state }) => {
+    const env = envFor(home, base);
+
+    const result = await runCli(
+      ['data', '--site', 'demos/maya', '--write', '{"name":"A"}', '--if-match', 'e1', '--replace-all', '--json'],
+      { env },
+    );
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(state.siteWrite.method, 'PUT');
+    assert.equal(state.siteWrite.ifMatch, 'e1');
+    assert.deepEqual(state.siteWrite.body, { name: 'A' });
+    const put = state.requests.filter((entry) => entry.method === 'PUT').at(-1);
+    assert.equal(new URL(put.url, 'http://localhost').pathname, '/_/agent/v1/sites/42/site-data');
+
+    const refused = await runCli(
+      ['data', 'hyperclay:1', '--write', '{}', '--if-match', 'D1', '--replace-all'],
+      { env },
+    );
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, /Usage: claycli data <document>[\s\S]*claycli data --site <site>/);
+  });
+});
+
+test('data --site --write exits 1 when pages.failed is non-empty and 0 when it is empty', async () => {
+  await withServer(async ({ base, home, state }) => {
+    const env = envFor(home, base);
+
+    state.sitePagesFailed = [{ path: 'index.html', code: 'failed' }];
+    const failed = await runCli(['data', '--site', 'demos/maya', '--write', '{}', '--if-match', 'e1', '--json'], { env });
+    assert.equal(failed.code, 1, failed.stderr);
+
+    state.sitePagesFailed = [];
+    const ok = await runCli(['data', '--site', 'demos/maya', '--write', '{}', '--if-match', 'e1', '--json'], { env });
+    assert.equal(ok.code, 0, ok.stderr);
+  });
+});
+
+test('status with a browser sign-in reads its access, scope and expiry from whoami, and on an older server says only that it is saved', async () => {
+  await withServer(async ({ base, home, state }) => {
+    const env = await browserEnv(home, base);
+    state.canSendNewsletters = false;
+
+    const current = await runCli(['status'], { env });
+    const currentJson = await runCli(['status', '--json'], { env });
+    state.next = { status: 401, body: JSON.stringify({ error: { code: 'unauthorized', message: 'Send an agent key.' } }) };
+    const older = await runCli(['status'], { env });
+
+    assert.equal(current.code, 0, current.stderr);
+    assert.match(current.stdout, /^Signed in as acct_1$/m);
+    assert.match(current.stdout, /^Browser sign-in: "Agent" \(read-write, everything\)$/m);
+    assert.match(current.stdout, /^Expires: /m);
+    assert.match(current.stdout, /^Can send newsletters: no$/m);
+    assert.equal(state.requests.find((entry) => entry.url.endsWith('/whoami')).headers.authorization, `Bearer ${ACCESS}`);
+    assert.equal(older.code, 0, older.stderr);
+    assert.equal(older.stdout, `Signed in to ${base} through the browser.\n`);
+    // A script that read signedIn and base before the server took browser sign-ins still reads them.
+    assert.deepEqual(
+      (({ signedIn, base: at, through }) => ({ signedIn, base: at, through }))(JSON.parse(currentJson.stdout)),
+      { signedIn: true, base, through: 'browser' },
+    );
+  });
+});
+
+test('status prints whether the key can send newsletters and move files to the Trash', async () => {
+  await withServer(async ({ base, home, state }) => {
+    state.canSendNewsletters = true;
+    state.canTrashFiles = false;
+    const result = await runCli(['status'], { env: envFor(home, base) });
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /^Can send newsletters: yes$/m);
+    assert.match(result.stdout, /^Can move files to Trash: no$/m);
+  });
+});
+
+test('trash file sends DELETE with the path and If-Match, list and restore reach the Trash, and file without --if-match sends nothing', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const env = envFor(home, base);
+
+    const refused = await runCli(['trash', 'file', 'demos/maya/old.css'], { env });
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, /Usage: claycli trash/);
+    assert.equal(state.requests.length, 0);
+
+    const moved = await runCli(['trash', 'file', 'demos/maya/old.css', '--if-match', 'F1', '--account', 'acct_1', '--json'], { env });
+    assert.equal(moved.code, 0, moved.stderr);
+    assert.equal(JSON.parse(moved.stdout).trashed, true);
+    const sent = state.requests.find((entry) => entry.method === 'DELETE');
+    const url = new URL(sent.url, 'http://localhost');
+    assert.equal(url.searchParams.get('path'), 'demos/maya/old.css');
+    assert.equal(url.searchParams.get('account'), 'acct_1');
+    assert.equal(sent.headers['if-match'], 'F1');
+
+    const listed = await runCli(['trash', 'list', 'demos/maya', '--json'], { env });
+    assert.equal(listed.code, 0, listed.stderr);
+    assert.deepEqual(JSON.parse(listed.stdout).items.map((item) => [item.id, item.path]), [['5', 'demos/maya/old.css']]);
+
+    const restored = await runCli(['trash', 'restore', '5', '--json'], { env });
+    assert.equal(restored.code, 0, restored.stderr);
+    assert.equal(JSON.parse(restored.stdout).restored, true);
+    assert.ok(state.requests.some((entry) => entry.method === 'POST' && entry.url.endsWith('/trash/5/restore')));
+  });
+});
+
 test('data --write sends the JSON argument itself, never a path', async () => {
   await withServer(async ({ base, state, home }) => {
     const env = envFor(home, base);
@@ -1093,6 +1259,82 @@ test('publish sends two PUTs in order and exits 0', async () => {
       const puts = state.requests.filter((entry) => entry.method === 'PUT');
       const paths = puts.map((entry) => new URL(entry.url, 'http://localhost').searchParams.get('path'));
       assert.deepEqual(paths, ['demos/maya/index.html', 'demos/maya/site.json']);
+    } finally {
+      await fs.rm(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+test('publish with a browser sign-in sends every file, _redirects included, to the agent API with the access token', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const folder = await tempFolder({ 'index.html': HTML, _redirects: '/old /\n' });
+    try {
+      const result = await runCli(['publish', folder, 'demos/maya', '--json'], { env: await browserEnv(home, base) });
+
+      assert.equal(result.code, 0, result.stderr);
+      const puts = state.requests.filter((entry) => entry.method === 'PUT');
+      const paths = puts.map((entry) => new URL(entry.url, 'http://localhost').searchParams.get('path'));
+      assert.deepEqual([...paths].sort(), ['demos/maya/_redirects', 'demos/maya/index.html', 'demos/maya/site.json']);
+      for (const put of puts) assert.equal(put.headers.authorization, `Bearer ${ACCESS}`);
+    } finally {
+      await fs.rm(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+test('publish --prune moves remote-only files to the Trash with their etags, and exits 1 when a move fails or there are more than --prune-max', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const env = envFor(home, base);
+    state.canTrashFiles = true;
+    state.remoteFiles = [
+      { id: 1, path: 'demos/maya/index.html', kind: 'document', etag: 'P1' },
+      { id: 2, path: 'demos/maya/site.json', kind: 'file', etag: 'S1' },
+      { id: 3, path: 'demos/maya/old.html', kind: 'document', etag: 'P2' },
+      { id: 4, path: 'demos/maya/old.css', kind: 'file', etag: 'C1' },
+    ];
+    const folder = await tempFolder({ 'index.html': HTML });
+    const deletes = () => state.requests.filter((entry) => entry.method === 'DELETE')
+      .map((entry) => [new URL(entry.url, 'http://localhost').searchParams.get('path'), entry.headers['if-match']]);
+    try {
+      const usage = await runCli(['publish', folder, 'demos/maya', '--prune-max', '5'], { env });
+      assert.equal(usage.code, 1);
+      assert.match(usage.stderr, /Usage: claycli publish/);
+
+      const pruned = await runCli(['publish', folder, 'demos/maya', '--prune', '--json'], { env });
+      assert.equal(pruned.code, 0, pruned.stderr);
+      assert.deepEqual(JSON.parse(pruned.stdout).trashed, ['old.css', 'old.html']);
+      assert.deepEqual(deletes(), [['demos/maya/old.css', 'C1'], ['demos/maya/old.html', 'P2']]);
+
+      state.requests.length = 0;
+      const capped = await runCli(['publish', folder, 'demos/maya', '--prune', '--prune-max', '1', '--json'], { env });
+      assert.equal(capped.code, 1);
+      assert.deepEqual(JSON.parse(capped.stdout).prune, { refused: 'too-many', count: 2, max: 1 });
+      assert.deepEqual(deletes(), []);
+
+      state.trashError = { status: 409, error: { code: 'has-address', message: 'This page has its own address.' } };
+      const failed = await runCli(['publish', folder, 'demos/maya', '--prune', '--json'], { env });
+      assert.equal(failed.code, 1);
+      assert.deepEqual(JSON.parse(failed.stdout).trashFailed.map((entry) => entry.code), ['has-address', 'has-address']);
+    } finally {
+      await fs.rm(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+test('publish --prune with a key that cannot move files to the Trash is refused before anything is sent', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const env = envFor(home, base);
+    state.canTrashFiles = false;
+    state.remoteFiles = [
+      { id: 2, path: 'demos/maya/site.json', kind: 'file', etag: 'S1' },
+      { id: 3, path: 'demos/maya/old.html', kind: 'document', etag: 'P2' },
+    ];
+    const folder = await tempFolder({ 'index.html': HTML });
+    try {
+      const result = await runCli(['publish', folder, 'demos/maya', '--prune', '--json'], { env });
+      assert.notEqual(result.code, 0);
+      assert.match(result.stdout + result.stderr, /trash-not-allowed/);
+      assert.deepEqual(state.requests.filter((entry) => entry.method === 'PUT' || entry.method === 'DELETE'), []);
     } finally {
       await fs.rm(folder, { recursive: true, force: true });
     }

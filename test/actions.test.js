@@ -32,9 +32,12 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
     etag: 'E1',
     data: { title: 'Notes' },
     dataEtag: 'D1',
+    siteData: { name: 'Maya', nav: [] },
+    siteDataEtag: 'S1',
     lastSaveEtag: null,
     uploads: [],
     remoteFiles: [],
+    trashed: [],
   };
   const calls = {
     locate: 0,
@@ -59,6 +62,9 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
     putFile: 0,
     listAllFiles: 0,
     newsletter: 0,
+    readSiteData: 0,
+    writeSiteData: 0,
+    siteView: 0,
     listNewsletterIssues: 0,
     readNewsletterIssue: 0,
     createNewsletterDraft: 0,
@@ -73,6 +79,10 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
     analytics: 0,
     analyticsFunnels: 0,
     analyticsFunnel: 0,
+    trashFile: 0,
+    requireTrash: 0,
+    listTrash: 0,
+    restoreFromTrash: 0,
   };
 
   const adapter = {
@@ -168,6 +178,30 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
       calls.listSites += 1;
       return { sites: [{ id: '42', ref: 'hyperclay:42', path: 'demos/maya' }], nextCursor: null };
     },
+    async siteView({ site } = {}) {
+      calls.siteView += 1;
+      if (site !== 'demos/maya') throw new ClayError('not-found', 'No site folder there that this key can reach.');
+      return {
+        id: '42',
+        ref: 'hyperclay:42',
+        host: 'hyperclay',
+        path: 'demos/maya',
+        address: 'https://acct_1.hyperclay.com/demos/maya/',
+        pages: 2,
+      };
+    },
+    async readSiteData() {
+      calls.readSiteData += 1;
+      return { data: state.siteData, etag: state.siteDataEtag };
+    },
+    async writeSiteData(id, { data, replace = false, etag } = {}) {
+      calls.writeSiteData += 1;
+      state.siteWrite = { id, data, replace, etag };
+      if (etag !== state.siteDataEtag) throw new ClayError('conflict', 'The site data changed.', { etag: state.siteDataEtag });
+      state.siteData = data;
+      state.siteDataEtag = nextEtag('S', state.siteDataEtag);
+      return { etag: state.siteDataEtag, changed: true, pages: { updated: 1, failed: [] } };
+    },
     async listFiles({ path }) {
       calls.listFiles += 1;
       return { account: 'ann', path, files: [], nextCursor: null };
@@ -206,6 +240,7 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
     async newsletter(kind, id) {
       calls.newsletter += 1;
       state.newsletterTarget = { kind, id };
+      if (state.newsletterError) throw state.newsletterError;
       return { newsletter: { name: 'Notes', confirmed: 2, pending: 1 } };
     },
     async listNewsletterIssues(kind, id) {
@@ -258,7 +293,7 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
       return { issue: { id: Number(issueId), status: 'sending' } };
     },
     async listComments() {
-      return { comments: [], nextAfter: null };
+      return { comments: state.comments ?? [], nextAfter: state.nextAfter ?? null };
     },
     async setCommentMode(kind, id, body) {
       calls.setCommentMode += 1;
@@ -288,6 +323,24 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
     async listAllFiles({ path: folderPath } = {}) {
       calls.listAllFiles += 1;
       return state.remoteFiles.filter((entry) => entry.path.startsWith(`${folderPath}/`));
+    },
+    async requireTrash() {
+      calls.requireTrash += 1;
+      if (state.trashRefused) throw state.trashRefused;
+    },
+    async trashFile(filePath, options = {}) {
+      calls.trashFile += 1;
+      state.trashed.push([filePath, options.etag, options.account ?? null]);
+      return { id: '9', kind: 'file', path: filePath, trashed: true, restoreBy: '2027-01-14T12:00:00.000Z' };
+    },
+    async listTrash({ account, path: folderPath, cursor } = {}) {
+      calls.listTrash += 1;
+      state.listTrashQuery = { account, path: folderPath, cursor };
+      return { account: 'ann', path: folderPath, items: [], nextCursor: null };
+    },
+    async restoreFromTrash(id) {
+      calls.restoreFromTrash += 1;
+      return { id: String(id), kind: 'document', path: 'demos/maya/old.html', etag: 'R1', size: 10, restored: true, warnings: [] };
     },
   };
 
@@ -432,6 +485,8 @@ test('read-only mode refuses every write and calls nothing', async () => {
     () => actions.share_status({ document: 'hyperclay:1' }),
     () => actions.create_share_link({ document: 'hyperclay:1', mode: 'view' }),
     () => actions.publish_site({ folder: '.', to: 'x' }),
+    () => actions.trash_file({ path: 'demos/maya/old.html', etag: 'P1' }),
+    () => actions.restore_from_trash({ id: '9' }),
   ];
 
   for (const write of writes) {
@@ -1023,6 +1078,7 @@ test('publish_site plans a local folder, then publishes it', async (t) => {
   assert.deepEqual(real, {
     host: 'hyperclay',
     to: 'demos/maya',
+    url: 'https://acct_1.hyperclay.com/demos/maya/',
     dryRun: false,
     created: ['index.html', 'site.json'],
     replaced: [],
@@ -1055,6 +1111,101 @@ test('publish_site passes refused files on so the address is not claimed', async
   assert.equal(fake.calls.claimSiteSubdomain, 0);
 });
 
+test('publish_site with prune refuses a folder that is not a site yet, and a pruneMax out of range, before sending anything', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'clay-actions-prune-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.writeFile(path.join(root, 'index.html'), '<html></html>');
+  const fake = fakeAdapter();
+  fake.state.remoteFiles = [
+    { path: 'demos/maya/index.html', kind: 'document', etag: 'P1' },
+    { path: 'demos/maya/notes.html', kind: 'document', etag: 'P2' },
+  ];
+  const actions = actionsFor(fake, { cwd: root });
+
+  await assert.rejects(actions.publish_site({ folder: '.', to: 'demos/maya', prune: true }), (error) => {
+    assert.equal(error.code, 'prune-needs-site');
+    assert.match(error.hint, /without prune/);
+    return true;
+  });
+  for (const input of [{ prune: true, pruneMax: 101 }, { prune: true, pruneMax: 0 }, { pruneMax: 5 }]) {
+    await assert.rejects(actions.publish_site({ folder: '.', to: 'demos/maya', ...input }), { code: 'invalid-argument' });
+  }
+  assert.equal(fake.calls.putFile, 0);
+  assert.equal(fake.calls.trashFile, 0);
+});
+
+test('publish_site with prune is refused before anything is sent when the sign-in cannot move files to the Trash', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'clay-actions-prune-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.writeFile(path.join(root, 'index.html'), '<html></html>');
+  const fake = fakeAdapter();
+  fake.state.remoteFiles = [
+    { path: 'demos/maya/site.json', kind: 'file', etag: 'S1' },
+    { path: 'demos/maya/old.html', kind: 'document', etag: 'P2' },
+  ];
+  fake.state.trashRefused = new ClayError('trash-not-allowed', 'This sign-in cannot move files to the Trash, so nothing can be pruned.');
+  const actions = actionsFor(fake, { cwd: root });
+
+  for (const dryRun of [true, false]) {
+    await assert.rejects(actions.publish_site({ folder: '.', to: 'demos/maya', prune: true, dryRun }), { code: 'trash-not-allowed' });
+  }
+  assert.equal(fake.calls.putFile, 0);
+  assert.equal(fake.calls.trashFile, 0);
+
+  const plain = await actions.publish_site({ folder: '.', to: 'demos/maya' });
+  assert.equal(plain.dryRun, false);
+  assert.equal(fake.calls.requireTrash, 2);
+});
+
+test('publish_site with prune shows what it would move in a dry run, then moves remote-only files with their etags after the upload', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'clay-actions-prune-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.writeFile(path.join(root, 'index.html'), '<html></html>');
+  const fake = fakeAdapter();
+  fake.state.remoteFiles = [
+    { path: 'demos/maya/index.html', kind: 'document', etag: 'P1' },
+    { path: 'demos/maya/site.json', kind: 'file', etag: 'S1' },
+    { path: 'demos/maya/old.html', kind: 'document', etag: 'P2' },
+    { path: 'demos/maya/blog/site.json', kind: 'file', etag: 'S2' },
+    { path: 'demos/maya/blog/post.html', kind: 'document', etag: 'P3' },
+  ];
+  const actions = actionsFor(fake, { cwd: root });
+
+  const dry = await actions.publish_site({ folder: '.', to: 'demos/maya', account: 'ann', prune: true, dryRun: true });
+  assert.deepEqual(dry.remoteOnly, ['blog/post.html', 'blog/site.json', 'old.html']);
+  assert.deepEqual(dry.trash, ['old.html']);
+  assert.deepEqual(dry.prune, { count: 1, max: 25 });
+  assert.equal(fake.calls.trashFile, 0);
+
+  const capped = await actions.publish_site({ folder: '.', to: 'demos/maya', prune: true, pruneMax: 1, dryRun: true });
+  assert.deepEqual(capped.prune, { count: 1, max: 1 });
+
+  const real = await actions.publish_site({ folder: '.', to: 'demos/maya', account: 'ann', prune: true });
+  assert.deepEqual(real.trashed, ['old.html']);
+  assert.deepEqual(real.trashFailed, []);
+  assert.deepEqual(real.prune, { count: 1, max: 25 });
+  assert.deepEqual(fake.state.trashed, [['demos/maya/old.html', 'P2', 'ann']]);
+  assert.deepEqual(fake.state.uploads.map((upload) => upload[0]), ['demos/maya/index.html']);
+});
+
+test('trash_file, list_trash and restore_from_trash reach the adapter, and a restored page is named hyperclay:<id>', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  assert.deepEqual(await actions.trash_file({ path: 'demos/maya/old.css', etag: 'C1', account: 'ann' }), {
+    host: 'hyperclay', id: '9', kind: 'file', path: 'demos/maya/old.css', trashed: true, restoreBy: '2027-01-14T12:00:00.000Z',
+  });
+  assert.deepEqual(fake.state.trashed, [['demos/maya/old.css', 'C1', 'ann']]);
+
+  await actions.list_trash({ path: 'demos/maya', cursor: '40' });
+  assert.deepEqual(fake.state.listTrashQuery, { account: undefined, path: 'demos/maya', cursor: '40' });
+
+  const restored = await actions.restore_from_trash({ id: '12' });
+  assert.equal(restored.ref, 'hyperclay:12');
+  assert.equal(restored.path, 'demos/maya/old.html');
+  assert.equal(restored.restored, true);
+});
+
 test('save_document refuses html that contains an agent key', async () => {
   const fake = fakeAdapter();
   const actions = actionsFor(fake);
@@ -1084,6 +1235,85 @@ test('read_data then write_data without an etag uses the data read etag', async 
   assert.equal(written.changed, true);
   assert.deepEqual(written.data, { title: 'Updated' });
   assert.equal(fake.calls.writeData, 1);
+});
+
+test('read_data then write_data with site remembers the etag under the site data key', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  const read = await actions.read_data({ site: 'demos/maya' });
+  assert.equal(read.ref, 'hyperclay:42');
+  assert.equal(read.host, 'hyperclay');
+  assert.equal(read.etag, 'S1');
+  assert.deepEqual(read.data, { name: 'Maya', nav: [] });
+  assert.equal(fake.calls.readSiteData, 1);
+
+  const written = await actions.write_data({ site: 'demos/maya', data: { name: 'New' } });
+  assert.equal(fake.calls.writeSiteData, 1);
+  assert.equal(fake.state.siteWrite.id, '42');
+  assert.equal(fake.state.siteWrite.etag, 'S1');
+  assert.equal(fake.state.siteWrite.replace, false);
+  assert.equal(written.etag, 'S2');
+  assert.equal(written.changed, true);
+  assert.deepEqual(written.pages, { updated: 1, failed: [] });
+});
+
+test('write_data with site refuses an agent key before any write', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  await assert.rejects(
+    actions.write_data({ site: 'demos/maya', data: { name: `setup ${KEY}` } }),
+    (error) => {
+      assert.equal(error.code, 'secret-in-content');
+      return true;
+    },
+  );
+  assert.equal(fake.calls.writeSiteData, 0);
+});
+
+test('write_data with replace and a document throws invalid-argument', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  await assert.rejects(
+    actions.write_data({ document: 'hyperclay:1', data: { title: 'New' }, replace: true }),
+    (error) => {
+      assert.equal(error.code, 'invalid-argument');
+      return true;
+    },
+  );
+  assert.equal(fake.calls.writeData, 0);
+});
+
+test('write_data with replace false and a document still writes the page', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  await actions.read_data({ document: 'hyperclay:1' });
+  await actions.write_data({ document: 'hyperclay:1', data: { title: 'Updated' }, replace: false });
+
+  assert.equal(fake.calls.writeData, 1);
+});
+
+test('list_sites with site answers the full view and keeps parts that answer', async () => {
+  const fake = fakeAdapter();
+  fake.state.comments = [{ id: '9', status: 'pending' }];
+  fake.state.nextAfter = '9';
+  fake.state.newsletterError = new ClayError('forbidden', 'Newsletters are not on for this key.', { status: 403 });
+  const actions = actionsFor(fake);
+
+  const result = await actions.list_sites({ site: 'demos/maya' });
+
+  assert.equal(result.id, '42');
+  assert.equal(result.host, 'hyperclay');
+  assert.equal(result.address, 'https://acct_1.hyperclay.com/demos/maya/');
+  assert.equal(result.pages, 2);
+  assert.deepEqual(result.domains, [{ id: 5, domain: 'maya.example', status: 'pending' }]);
+  assert.deepEqual(result.newsletter, { error: { code: 'forbidden', message: 'Newsletters are not on for this key.' } });
+  assert.deepEqual(result.comments, { pending: 1, more: true });
+  assert.deepEqual(result.visits, { rows: [{ dim: 'campaign', value: 'issue-3', visits: 4 }] });
+  assert.equal(fake.calls.siteView, 1);
 });
 
 test('write_data and restore_version answer the version they replaced', async () => {

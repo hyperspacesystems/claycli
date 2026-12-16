@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.13.0] - Unreleased
+
+### Added
+- Read and update a site folder's shared values in `site.json` with `claycli data --site <site>` and `claycli data --site <site> --write <json|-> --if-match <etag> [--replace-all]`, or `read_data` and `write_data` with `site` (and `replace: true`) in MCP. `claycli data` exits `1` when any page fails to take the new values (`pages.failed`).
+- Inspect one site in full with `claycli sites <site>` (or `list_sites` with `site`): its address, page count, custom domains, newsletter, comments waiting for review, and the last 7 days of visits.
+- Move, list, and restore files inside a site folder through the 30-day Trash: `claycli trash file <path> --if-match <etag>`, `claycli trash list <folder>`, `claycli trash restore <id>`, and the `trash_file`, `list_trash`, and `restore_from_trash` MCP tools. Moving files to the Trash requires an agent key made with "Can move files to Trash"; listing and restoring need Edit HTML files access, from either an agent key or a browser sign-in.
+- `claycli publish --prune [--prune-max <n>]` (`publish_site` with `prune: true` and `pruneMax`) moves files that exist only on hyperclay.com to the Trash after every upload succeeds, capped at 25 files by default and up to 100 (`site.json`, `_redirects`, nested sites, collection records, and skipped paths are kept).
+
+### Changed
+- Browser sign-ins (`claycli login --browser`) now run every Clay CLI command directly on the hyperclay.com agent API, `claycli publish` and site data included. Moving files to the Trash and sending newsletters still require an agent key with the matching setting.
+- `claycli publish` (`publish_site`) now includes the site's `url` in its answer.
+- `claycli status` prints `Browser sign-in: "<name>" (<access>, <scope>)` for browser sign-ins, shows `Can send newsletters: yes` or `no` and `Can move files to Trash: yes` or `no`, and always includes `signedIn` and `base` with `--json`.
+
 ## [0.12.0] - 2026-12-13
 
 ### Added

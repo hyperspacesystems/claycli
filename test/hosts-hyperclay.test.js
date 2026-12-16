@@ -631,6 +631,52 @@ test('listSites sends path and no account when only a path is given', async () =
   });
 });
 
+test('readSiteData answers the response data and the ETag header', async () => {
+  await withServer(async (server) => {
+    server.answer(200, { name: 'Maya', nav: [] }, { headers: { etag: 'SD1' } });
+
+    const result = await client(server).readSiteData('42');
+
+    assert.deepEqual(result, { data: { name: 'Maya', nav: [] }, etag: 'SD1' });
+    const seen = server.state.requests.at(-1);
+    assert.equal(seen.method, 'GET');
+    assert.equal(new URL(seen.url, 'http://localhost').pathname, '/_/agent/v1/sites/42/site-data');
+  });
+});
+
+test('writeSiteData posts a merge by default and puts a replace with If-Match and the bare data object', async () => {
+  await withServer(async (server) => {
+    const api = client(server);
+
+    server.answer(200, { etag: 'SD2', changed: true, pages: { updated: 2, failed: [] } });
+    const merged = await api.writeSiteData('42', { data: { name: 'Maya' }, etag: 'SD1' });
+    assert.deepEqual(merged, { etag: 'SD2', changed: true, pages: { updated: 2, failed: [] } });
+    const post = server.state.requests.at(-1);
+    assert.equal(post.method, 'POST');
+    assert.equal(new URL(post.url, 'http://localhost').pathname, '/_/agent/v1/sites/42/site-data');
+    assert.equal(post.headers['if-match'], 'SD1');
+    assert.deepEqual(JSON.parse(post.body), { name: 'Maya' });
+
+    server.answer(200, { etag: 'SD3', changed: true, pages: { updated: 2, failed: [] } });
+    await api.writeSiteData('42', { data: { name: 'Maya', nav: [] }, replace: true, etag: 'SD2' });
+    const put = server.state.requests.at(-1);
+    assert.equal(put.method, 'PUT');
+    assert.equal(new URL(put.url, 'http://localhost').pathname, '/_/agent/v1/sites/42/site-data');
+    assert.equal(put.headers['if-match'], 'SD2');
+    assert.deepEqual(JSON.parse(put.body), { name: 'Maya', nav: [] });
+  });
+});
+
+test('writeSiteData with no etag refuses before any request', async () => {
+  await withServer(async (server) => {
+    await assert.rejects(client(server).writeSiteData('42', { data: { name: 'Maya' } }), (error) => {
+      assert.equal(error.code, 'read-first');
+      return true;
+    });
+    assert.equal(server.state.requests.length, 0);
+  });
+});
+
 test('listFiles sends both path and cursor', async () => {
   await withServer(async (server) => {
     server.answer(200, { files: [], nextCursor: null });
@@ -670,6 +716,65 @@ test('putFile sends raw bytes with If-None-Match: * to create and If-Match to re
     assert.equal(seen.headers['if-none-match'], undefined);
 
     await assert.rejects(client(server).putFile('demos/maya/a.bin', bytes, {}), (error) => error.code === 'read-first');
+  });
+});
+
+test('trashFile sends DELETE with the path, account and If-Match, refuses with no etag before sending, and reads trashed: true', async () => {
+  await withServer(async (server) => {
+    server.answer(200, { id: 9, kind: 'file', path: 'demos/maya/old.css', trashed: true, restoreBy: '2027-01-14T12:00:00.000Z' });
+    const answer = await client(server).trashFile('demos/maya/old.css', { account: 'ann', etag: 'F1' });
+    assert.equal(answer.trashed, true);
+    const seen = server.state.requests.at(-1);
+    assert.equal(seen.method, 'DELETE');
+    const url = new URL(seen.url, 'http://localhost');
+    assert.equal(url.pathname, '/_/agent/v1/files');
+    assert.equal(url.searchParams.get('path'), 'demos/maya/old.css');
+    assert.equal(url.searchParams.get('account'), 'ann');
+    assert.equal(seen.headers['if-match'], 'F1');
+
+    const sent = server.state.requests.length;
+    await assert.rejects(client(server).trashFile('demos/maya/old.css', {}), (error) => error.code === 'read-first');
+    assert.equal(server.state.requests.length, sent);
+
+    server.answer(200, { id: 9, path: 'demos/maya/old.css' });
+    await assert.rejects(client(server).trashFile('demos/maya/old.css', { etag: 'F1' }), (error) => error.code === 'outcome-unknown');
+
+    server.answer(412, { error: { code: 'conflict', message: 'This file changed since you listed it.', etag: 'F2' } });
+    await assert.rejects(client(server).trashFile('demos/maya/old.css', { etag: 'F1' }), (error) => error.code === 'conflict' && error.etag === 'F2');
+  });
+});
+
+test('restoreFromTrash posts to the id with no If-Match and reads restored: true, and listTrash sends path and cursor', async () => {
+  await withServer(async (server) => {
+    server.answer(200, { id: 9, kind: 'document', path: 'demos/maya/old.html', etag: 'R1', size: 3, restored: true, warnings: [] });
+    const restored = await client(server).restoreFromTrash('9');
+    assert.equal(restored.restored, true);
+    let seen = server.state.requests.at(-1);
+    assert.equal(seen.method, 'POST');
+    assert.equal(new URL(seen.url, 'http://localhost').pathname, '/_/agent/v1/trash/9/restore');
+    assert.equal(seen.headers['if-match'], undefined);
+
+    server.answer(200, { id: 9 });
+    await assert.rejects(client(server).restoreFromTrash('9'), (error) => error.code === 'outcome-unknown');
+
+    server.answer(409, { error: { code: 'name-taken', message: 'Something is already at demos/maya/old.html.' } });
+    await assert.rejects(client(server).restoreFromTrash('9'), (error) => error.code === 'name-taken' && /Move or rename/.test(error.hint));
+
+    server.answer(200, { account: 'ann', path: 'demos/maya', items: [], nextCursor: null });
+    await client(server).listTrash({ path: 'demos/maya', cursor: '40' });
+    seen = server.state.requests.at(-1);
+    const url = new URL(seen.url, 'http://localhost');
+    assert.equal(url.pathname, '/_/agent/v1/trash');
+    assert.equal(url.searchParams.get('path'), 'demos/maya');
+    assert.equal(url.searchParams.get('cursor'), '40');
+  });
+});
+
+test('the adapter says not-supported before moving anything when the server has no trash feature', async () => {
+  await withServer(async (server) => {
+    const adapter = hyperclayAdapter(client(server));
+    await assert.rejects(adapter.trashFile('demos/maya/old.css', { etag: 'F1' }), (error) => error.code === 'not-supported');
+    assert.deepEqual(server.state.requests.filter((request) => request.method !== 'GET'), []);
   });
 });
 

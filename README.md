@@ -6,22 +6,34 @@ Let AI agents read and edit [Hyperclay](https://hyperclay.com) HTML files and pu
 
 ## How it works
 
-You make an **agent key** in the Hyperclay dashboard (account menu, **Agent keys…**; see [the docs](https://hyperclay.com/docs/agents/)): a named key that can be limited to one team or folder, and to reading, changing content, or full editing. You can revoke it at any time, and **Recent activity** in the Agent keys dialog shows what each key changed. The agent acts as you, with no more access than you have, and every change it makes to an HTML file is kept in the file's version history as "Recorded by you through <key name>", so any change can be restored.
+You sign in through your browser (`claycli login --browser`) or make an **agent key** in the Hyperclay dashboard (account menu, **Agent keys…**; see [the docs](https://hyperclay.com/docs/agents/)). Either way, you can limit access to one team or folder and pick one of three access levels: reading, changing content, or editing HTML files. You can revoke a sign-in or key at any time, and **Recent activity** in the Agent keys dialog shows what each one changed. The agent acts as you, with no more access than you have, and every change it makes to an HTML file is kept in the file's version history as "Recorded by you through <key name>", so any change can be restored.
 
-With edit access, a key can also create and replace files and folders (HTML files, images, CSS, and `site.json`) and publish a local folder as a site. It can claim subdomains for HTML files and site folders, add custom domains, read their status and DNS records, and read or get share links. It can set up a site newsletter and sending domain, read the newsletter and issues, write drafts, and email the owner a test copy. A key made with "Can send newsletters" can send, schedule, cancel, and resume issues. Every file change checks the version the agent read. If the file changed, Hyperclay refuses the write so the agent reads it again. Replacing a file keeps its old bytes as a backup. Agents never see subscriber emails. They cannot delete, rename, or move anything, make a private HTML file public, remove a custom or sending domain, change a set subdomain, or turn a share link off.
+With Edit HTML files access, a browser sign-in or agent key can also create and replace files and folders (HTML files, images, CSS, `site.json`, and `_redirects`), publish a local folder as a site, and list or restore files in the Trash. It can claim subdomains for HTML files and site folders, add custom domains and read their status and DNS records, read or get share links, set up a site newsletter and sending domain, read the newsletter and issues, write drafts, and email the owner a test copy. An agent key made with "Can send newsletters" can send, schedule, cancel, and resume issues, and an agent key made with "Can move files to Trash" can move files inside a site folder to the Trash for 30 days; both settings are chosen when the key is made, and browser sign-ins never have them. Every file change checks the version the agent read. If the file changed, Hyperclay refuses the write so the agent reads it again. A replaced page is kept in version history, and a replaced file's old bytes are kept as a backup. Agents never see subscriber emails. They never delete for good or empty the Trash, and they cannot move folders, rename or move files to a new path, make a private HTML file public, remove a custom or sending domain, change a set subdomain, or turn a share link off.
 
 ## Sign in
+
+Sign in through your browser and pick the access level and folder scope on hyperclay.com:
+
+```bash
+npx -y @panphora/claycli login --browser
+```
+
+A browser sign-in runs every Clay CLI command on your computer, `publish` and site data included (`--start` and `--wait` split browser sign-in into two steps for an agent). Browser sign-ins never get **Can send newsletters** or **Can move files to Trash**, so sending newsletters, `trash file`, and `publish --prune` require an agent key made with the matching setting.
+
+To sign in with an agent key instead, run `login` and paste the key when asked:
 
 ```bash
 npx -y @panphora/claycli login
 ```
 
-Paste the key when asked. It is saved in `~/.config/claycli/credentials.json`, readable only by you. The key is never accepted as a command-line argument (it would end up in your shell history), and it is never printed. `CLAY_CLI_KEY` works instead of a saved key.
+Credentials are saved in `~/.config/claycli/credentials.json`, readable only by you. An agent key is never accepted as a command-line argument (it would end up in your shell history), and it is never printed. `CLAY_CLI_KEY` works instead of a saved key.
 
 ```bash
 npx -y @panphora/claycli status
 npx -y @panphora/claycli logout
 ```
+
+`status` prints the account, the `Key` or `Browser sign-in: "<name>" (<access>, <scope>)` line, when it expires, `Can send newsletters: yes` or `no`, and `Can move files to Trash: yes` or `no` (`status --json` always includes `signedIn` and `base`).
 
 ## Use it as an MCP server
 
@@ -49,19 +61,22 @@ Options: `mcp --read-only` offers only the reading tools and hides both `share_s
 
 | Tool | What it does |
 |---|---|
-| `list_documents` | HTML files the key can reach |
+| `list_documents` | HTML files the sign-in or key can reach |
 | `read_document` | The whole HTML file when small; otherwise an outline, or the parts you select (`select` by CSS selector, `range` by offset) |
 | `outline_document` | The element tree with selector paths and sizes |
 | `find_in_document` | Where some text appears, with the element around it |
-| `read_data` | The page's structured data, through its `api` rules |
-| `write_data` | Change that data |
-| `edit_document` | Replace exact text in the version read; each match must be unique |
-| `save_document` | Save a whole HTML file |
+| `read_data` | An HTML file's structured data through its `api` rules, or with `site`, a site folder's shared values from `site.json` |
+| `write_data` | Change an HTML file's structured data, or with `site`, merge top-level keys into `site.json` (`replace: true` replaces the whole object) and update every page in the site |
+| `edit_document` | Replace exact text in the version read; each match must be unique. Shared site values come from `site.json` (`write_data` with `site`), or the save puts them back |
+| `save_document` | Save a whole HTML file. Shared site values come from `site.json` (`write_data` with `site`), or the save puts them back |
 | `create_document` | Create a new HTML file at a path, such as `notes/plan.html`. Missing folders are created; refused if anything is already there |
 | `list_versions`, `read_version`, `restore_version` | Version history |
 | `claim_subdomain` | Give an HTML file or a site folder its public address at `<name>.hyperclay.com`. Version history can't undo it, and a different name takes the dashboard |
-| `list_sites` | Site folders the key can reach (each a folder holding its own `site.json`), with each one's address, home page and page count |
+| `list_sites` | Site folders the sign-in or key can reach (each a folder holding its own `site.json`), or with `site`, one site in full: address, page count, custom domains, newsletter, pending comments, and the last 7 days of visits |
 | `list_files` | Folders, HTML files and other files under a folder, with an etag for each |
+| `trash_file` | Move one file inside a site folder to the Trash using the `etag` from `list_files`, restorable for 30 days. Never moves a folder, `site.json`, the site's home page, collection files, or a page with its own address or newsletter |
+| `list_trash` | Files in the Trash under a folder, newest first, with the `id` for `restore_from_trash` and the `restoreBy` date each is deleted for good |
+| `restore_from_trash` | Put a trashed file back at the exact path it had (refused with `parent-missing` or `name-taken` instead of renaming) |
 | `add_domain` | Add a custom domain to an HTML file or a site folder and answer the two DNS records to set. Agents can never remove a domain |
 | `domain_status` | Each custom domain on an HTML file or a site folder, whether it is active, and the DNS records it needs |
 | `share_status` | Live view link and edit link of an HTML file, if it has them, and the address they use |
@@ -82,25 +97,33 @@ Options: `mcp --read-only` offers only the reading tools and hides both `share_s
 | `cancel_newsletter_issue` | Cancel a scheduled send before it starts, or stop a send that is going out (`issueId` required); emails already sent stay sent |
 | `resume_newsletter_issue` | Resume a paused send (`issueId` required) |
 | `query_analytics` | Read cookieless site analytics reports, source breakdowns, reading depth, saved or ad-hoc funnels, and page health without visitor IDs or addresses |
-| `publish_site` | Upload a local folder as a site. Sends only what changed, never deletes files that exist only on hyperclay.com (lists them as `remoteOnly`), and claims the subdomain last |
+| `publish_site` | Upload a local folder as a site and answer its `url`. Sends only what changed, leaves remote-only files alone unless `prune: true` moves them to the Trash (up to `pruneMax`, default 25, at most 100; never moves `site.json`, `_redirects`, nested sites or skipped paths), and claims the subdomain last |
 
 Large HTML files (up to 8 MB) are read in pieces: an outline first, then the parts the agent needs, and small changes go through `edit_document`.
 
-Sending newsletter issues needs a key made with "Can send newsletters", chosen only when you make the key.
-
+Sending newsletter issues needs an agent key made with "Can send newsletters". Moving files to the Trash (`trash_file`, and `publish_site` with `prune: true`) needs an agent key made with "Can move files to Trash" (at most 100 files an hour per key; `list_trash` and `restore_from_trash` need Edit HTML files access, from either an agent key or a browser sign-in). Both settings are chosen only when you make the key.
 
 ## Use it from the command line
 
 ```bash
-claycli list
-claycli read hyperclay:123 --outline
-claycli read hyperclay:123 --select 'main > section'
-claycli edit hyperclay:123 --find 'Draft' --replace 'Final' --if-match <etag>
-claycli create notes/plan.html --file ./plan.html
-claycli versions hyperclay:123
-claycli subdomain hyperclay:123 my-tool
+claycli login [--browser | --start | --wait] [--hyperclay-url <url>]
+claycli logout [--hyperclay-url <url>]
+claycli status [--hyperclay-url <url>] [--json]
+claycli mcp [--read-only] [--hosts <a,b>]
+claycli list [where] [--cursor <id>]
+claycli read <document> [--select <css>] [--range <start:length>] [--max-chars <n>]
+claycli read <document> --outline [--depth <n>]
+claycli read <document> (--find <text> | --regex <pattern>) [--limit <n>]
+claycli data <document> [--write <json|-> --if-match <etag>]
+claycli data --site <site> [--write <json|-> --if-match <etag> [--replace-all]] [--account <name>]
+claycli edit <document> (--find <text> --replace <text> [--occurrence <n>] | --edits <file.json>) --if-match <etag>
+claycli save <document> --file <path|-> --if-match <etag>
+claycli create <path> --file <path|-> [--account <name>]
+claycli versions <document> [--before <id>]
+claycli version <document> <version-id> [--select <css>] [--range <start:length>]
+claycli restore <document> <version-id> --if-match <etag>
 claycli subdomain (<document> | --site <site>) <name> [--account <name>]
-claycli sites [--account <name>] [--cursor <id>]
+claycli sites [<site>] [--account <name>] [--cursor <id>]
 claycli files <path> [--account <name>] [--cursor <id>]
 claycli domain add (<document> | --site <site>) <domain> [--also-www]
 claycli domain status (<document> | --site <site>)
@@ -119,7 +142,8 @@ claycli newsletter domain (<document> | --site <site>) (set <domain> [--from <lo
 claycli newsletter send (<document> | --site <site>) <issue> --version <n> (--audience <n> | --at <ISO time>)
 claycli newsletter (cancel | resume) (<document> | --site <site>) <issue>
 claycli analytics (<document> | --site <site>) <report> [--days <n> | --from <YYYY-MM-DD> --to <YYYY-MM-DD>] [--dim <name>] [--page <document>] [--steps <file|->] [--window <minutes>]
-claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--dry-run]
+claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--prune [--prune-max <n>]] [--dry-run]
+claycli trash (list <folder> [--cursor <id>] | file <path> --if-match <etag> | restore <id>) [--account <name>]
 ```
 
 Preview a site publish before sending anything, then run it again without `--dry-run`:
@@ -128,7 +152,7 @@ Preview a site publish before sending anything, then run it again without `--dry
 npx -y @panphora/claycli publish ./maya demos/maya --subdomain maya --dry-run
 ```
 
-An HTML file is `hyperclay:<id>`, its `hyperclay.com` URL, the dashboard's `https://hyperclay.com/_/open/<id>` link, or its connected custom-domain or site-folder address, with or without `?token=…`. A pasted share link's token is never sent to the server in the lookup. A site folder (a folder holding its own `site.json`) is its path in your account such as `demos/maya`, its address, or `hyperclay:<folder id>`. Content changes need `--if-match` with the etag from a read. `publish` sends only what changed, never deletes files that exist only on hyperclay.com, and claims the subdomain last. Add `--json` to any command for machine-readable output.
+An HTML file is `hyperclay:<id>`, its `hyperclay.com` URL, the dashboard's `https://hyperclay.com/_/open/<id>` link, or its connected custom-domain or site-folder address, with or without `?token=…`. A pasted share link's token is never sent to the server in the lookup. A site folder (a folder holding its own `site.json`) is its path in your account such as `demos/maya`, its address, or `hyperclay:<folder id>`. Content changes and `trash file` need `--if-match` with the etag from a read or `files` listing. `data --site <site> --write` updates every page in the site from `site.json` and exits `1` when any page failed (`pages.failed`). `publish` sends only what changed (unchanged pages do not count toward the 60 saves a minute limit), answers the site's `url`, leaves remote-only files alone unless `--prune` moves them to the Trash for 30 days, and claims the subdomain last. A `_redirects` file at the top of a site folder sends visitors from retired addresses to new ones. Add `--json` to any command for machine-readable output.
 
 Exit codes: `0` done, `1` refused or failed, `2` the file changed since it was read (the current etag is printed), `3` the host is not reachable, `4` not signed in, or the key is malformed, revoked or expired, `5` the host may or may not have saved the write (read the file before trying again).
 

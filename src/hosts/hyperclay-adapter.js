@@ -99,6 +99,30 @@ export function hyperclayAdapter(client) {
     return found;
   }
 
+  // One site's view (address, subdomain, home page, page count) by path, address or id. An id is
+  // not a /sites query, so it is found by walking the listing.
+  async function siteView({ site, account } = {}) {
+    await requireFeature('sites');
+    const target = parseSiteTarget(site);
+    const shape = (match) => ({ ...match, id: String(match.id), host: 'hyperclay' });
+    if (!target.id) {
+      const listed = await client.listSites({ account, path: target.path, url: target.url });
+      const match = listed?.sites?.[0];
+      if (match) return shape(match);
+    } else {
+      let cursor;
+      do {
+        const page = await client.listSites({ account, cursor });
+        const match = (page?.sites ?? []).find((entry) => String(entry.id) === target.id);
+        if (match) return shape(match);
+        cursor = page?.nextCursor ?? null;
+      } while (cursor);
+    }
+    throw new ClayError('not-found', 'No site folder there that this key can reach.', {
+      hint: 'A site folder holds its own site.json. See them with list_sites.',
+    });
+  }
+
   async function listSites({ account, cursor } = {}) {
     await requireFeature('sites');
     const result = await client.listSites({ account, cursor });
@@ -123,11 +147,43 @@ export function hyperclayAdapter(client) {
     locate,
     list,
     locateSite,
+    siteView,
     listSites,
     listFiles,
     async putFile(filePath, bytes, options) {
       await requireFeature('file-writes');
       return client.putFile(filePath, bytes, options);
+    },
+    // A prune moves files only after every upload landed, so a sign-in that cannot move files to
+    // the Trash is refused before anything is sent, not after every page has gone up.
+    async requireTrash() {
+      await requireFeature('trash');
+      const info = await client.whoami();
+      if (info?.key?.canTrashFiles !== true) {
+        throw new ClayError('trash-not-allowed', 'This sign-in cannot move files to the Trash, so nothing can be pruned.', {
+          hint: 'Make an agent key with "Can move files to Trash" in the dashboard under Agent keys, run `claycli login` and paste it, or publish without --prune.',
+        });
+      }
+    },
+    async trashFile(filePath, options) {
+      await requireFeature('trash');
+      const answer = await client.trashFile(filePath, options);
+      return { ...answer, id: String(answer.id) };
+    },
+    async listTrash({ account, path, cursor } = {}) {
+      await requireFeature('trash');
+      const result = await client.listTrash({ account, path, cursor });
+      return {
+        account: result?.account ?? null,
+        path: result?.path ?? '',
+        items: (result?.items ?? []).map((item) => ({ ...item, id: String(item.id) })),
+        nextCursor: stringId(result?.nextCursor),
+      };
+    },
+    async restoreFromTrash(id) {
+      await requireFeature('trash');
+      const answer = await client.restoreFromTrash(id);
+      return { ...answer, id: String(answer.id) };
     },
     // Every entry under a folder, across pages. A folder that does not exist (or is outside the
     // key) lists as empty; the first write then answers why.
@@ -147,6 +203,14 @@ export function hyperclayAdapter(client) {
         cursor = page?.nextCursor ?? undefined;
       } while (cursor !== undefined && cursor !== null);
       return files;
+    },
+    async readSiteData(id) {
+      await requireFeature('site-data');
+      return client.readSiteData(id);
+    },
+    async writeSiteData(id, options) {
+      await requireFeature('site-data');
+      return client.writeSiteData(id, options);
     },
     async claimSiteSubdomain(id, subdomain) {
       await requireFeature('folder-subdomain');

@@ -15,6 +15,7 @@ import {
 } from '../src/credentials.js';
 import { ClayError } from '../src/errors.js';
 import { handleHostedRequest } from '../src/hosted.js';
+import { forwardHyperclay } from '../src/hosts/hyperclay-mcp.js';
 import { buildActions } from '../src/runtime.js';
 
 const KEY = 'hcak_test';
@@ -112,9 +113,11 @@ function fakeAgentApi() {
 
 // A stand-in for hyperclay.com: it checks the access token on /mcp, then runs the real hosted handler.
 // The token endpoint rotates both tokens and ends the sign-in when a used refresh token comes back.
-async function startMcpServer({ accessToken = ACCESS, allow = () => true } = {}) {
+// With `agentApi` its agent API takes the access token, as hyperclay.com does from milestone 3 on;
+// without, it answers a token 401 with no invalid_token, as hyperclay.com did before.
+async function startMcpServer({ accessToken = ACCESS, allow = () => true, agentApi = false } = {}) {
   const api = fakeAgentApi();
-  const state = { calls: 0, tokenCalls: 0, authorizations: [], bodies: [], accessToken, refreshToken: REFRESH, ended: false };
+  const state = { calls: 0, tokenCalls: 0, agentCalls: 0, authorizations: [], bodies: [], accessToken, refreshToken: REFRESH, ended: false };
   const server = http.createServer((req, res) => {
     const chunks = [];
     req.on('data', (chunk) => chunks.push(chunk));
@@ -136,6 +139,28 @@ async function startMcpServer({ accessToken = ACCESS, allow = () => true } = {})
         state.refreshToken = `hcrt_${'e'.repeat(60)}${n}`;
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ access_token: state.accessToken, refresh_token: state.refreshToken, expires_in: 3600 }));
+        return;
+      }
+
+      if (url.pathname.startsWith('/_/agent/v1/')) {
+        state.agentCalls += 1;
+        if (!agentApi) {
+          res.writeHead(401, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: { code: 'unauthorized', message: 'Send an agent key.' } }));
+          return;
+        }
+        if (state.ended || req.headers.authorization !== `Bearer ${state.accessToken}`) {
+          res.writeHead(401, { 'content-type': 'application/json', 'www-authenticate': 'Bearer error="invalid_token"' });
+          res.end(JSON.stringify({ error: { code: 'unauthorized', message: 'expired' } }));
+          return;
+        }
+        const answer = await api.fetchImpl(`${BASE}${req.url}`, {
+          method: req.method,
+          headers: { Authorization: req.headers.authorization, 'If-Match': req.headers['if-match'], 'If-None-Match': req.headers['if-none-match'] },
+          body: text || undefined,
+        });
+        res.writeHead(answer.status, Object.fromEntries(answer.headers));
+        res.end(Buffer.from(await answer.arrayBuffer()));
         return;
       }
 
@@ -180,10 +205,10 @@ function browserSignIn(overrides = {}) {
   };
 }
 
-async function setup(t, { credential, save = true, explicitEtag = true, allow, fetchImpl = fetch } = {}) {
+async function setup(t, { credential, save = true, explicitEtag = true, allow, fetchImpl = fetch, agentApi = false } = {}) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'claycli-mcp-'));
   const env = { HOME: home, XDG_CONFIG_HOME: home };
-  const mcp = await startMcpServer({ allow });
+  const mcp = await startMcpServer({ allow, agentApi });
   t.after(() => fs.rm(home, { recursive: true, force: true }));
   t.after(() => new Promise((resolve) => mcp.server.close(resolve)));
   if (save) await saveCredential(mcp.base, credential ?? browserSignIn(), env);
@@ -237,13 +262,26 @@ test('a rejected access token is refreshed once, saved and retried', async (t) =
   assert.equal((await readCredential(mcp.base, env)).accessToken, mcp.state.accessToken);
 });
 
-test('publish_site is refused with a browser sign-in', async (t) => {
+test('publish_site is refused with a browser sign-in on a server whose agent API does not take it', async (t) => {
   const { actions } = await setup(t);
   await assert.rejects(actions.publish_site({ folder: '.', to: 'demos/maya' }), (error) => {
     assert.equal(error.code, 'host-unavailable');
     assert.equal(error.message, 'Publishing a folder needs an agent key for now.');
     return true;
   });
+});
+
+test('trash_file is refused with a browser sign-in before any request reaches /mcp, naming the key setting', async (t) => {
+  const { mcp, actions } = await setup(t);
+  mcp.state.calls = 0;
+
+  await assert.rejects(actions.trash_file({ path: 'demos/maya/old.html', etag: 'E1' }), (error) => {
+    assert.equal(error.code, 'trash-not-allowed');
+    assert.match(error.message, /Can move files to Trash/);
+    assert.match(error.hint, /claycli login/);
+    return true;
+  });
+  assert.equal(mcp.state.calls, 0);
 });
 
 test('a read-only server refuses a write before any request reaches /mcp', async (t) => {
@@ -359,6 +397,26 @@ test('without explicit etags a write forwards the etag from the read before it',
   assert.equal(edit.args.etag, 'E1');
 });
 
+test('without explicit etags a site data write forwards the etag from that site\'s read', async () => {
+  const sent = [];
+  const local = async () => { throw new Error('ran locally instead of on hyperclay.com'); };
+  const forwarded = forwardHyperclay({ read_data: local, write_data: local }, {
+    resolve: async () => { throw new Error('a site is not resolved as a document'); },
+    isBrowserSignIn: async () => true,
+    call: async (name, args) => {
+      sent.push({ name, args });
+      return name === 'read_data' ? { etag: 'S1', data: {} } : { etag: 'S2', changed: true };
+    },
+  });
+
+  await forwarded.read_data({ site: 'demos/maya' });
+  await forwarded.write_data({ site: 'demos/maya', data: { name: 'New' } });
+  await forwarded.write_data({ site: 'demos/other', data: { name: 'Other' } });
+
+  assert.equal(sent[1].args.etag, 'S1');
+  assert.equal(sent[2].args.etag, undefined);
+});
+
 test('a tool the browser sign-in may not use is access-denied, not a missing tool', async (t) => {
   const { actions } = await setup(t, { allow: (name) => name !== 'save_document' });
 
@@ -400,4 +458,68 @@ test('an http address is forwarded as its https address', async (t) => {
   const read = mcp.state.bodies.find((entry) => entry.name === 'read_document');
   assert.ok(read, 'read_document never reached /mcp');
   assert.equal(read.args.document, 'https://david.hyperclay.com/notes.html');
+});
+
+test('with a server that takes browser sign-ins on its agent API, a read goes there with the access token', async (t) => {
+  const { mcp, actions } = await setup(t, { agentApi: true });
+
+  const result = await actions.read_document({ document: 'hyperclay:7' });
+
+  assert.match(result.html, /Hi from the fake host/);
+  assert.equal(mcp.state.calls, 0);
+  const read = mcp.api.state.requests.find((entry) => entry.url === `${BASE}/_/agent/v1/documents/7`);
+  assert.equal(read.authorization, `Bearer ${ACCESS}`);
+});
+
+test('a write the agent API refuses with invalid_token is refreshed once and applied once', async (t) => {
+  const { env, mcp, actions } = await setup(t, { agentApi: true });
+  const read = await actions.read_document({ document: 'hyperclay:7' });
+  mcp.state.accessToken = `hcat_${'c'.repeat(64)}`;
+
+  const saved = await actions.save_document({ document: 'hyperclay:7', html: '<p>b</p>', etag: read.etag });
+
+  assert.equal(saved.etag, 'E2');
+  assert.equal(mcp.state.tokenCalls, 1);
+  assert.equal(mcp.state.ended, false);
+  assert.equal(mcp.api.state.requests.filter((entry) => entry.method === 'PUT').length, 1);
+  assert.equal((await readCredential(mcp.base, env)).accessToken, mcp.state.accessToken);
+});
+
+test('a token the agent API reports invalid before the first call is refreshed, and the call stays off /mcp', async (t) => {
+  const { mcp, actions } = await setup(t, { agentApi: true, credential: browserSignIn({ accessToken: STALE }) });
+
+  const result = await actions.read_document({ document: 'hyperclay:7' });
+
+  assert.match(result.html, /Hi from the fake host/);
+  assert.equal(mcp.state.tokenCalls, 1);
+  assert.equal(mcp.state.calls, 0);
+});
+
+test('a server whose agent API takes agent keys only gets every call on /mcp, asked once and with no refresh', async (t) => {
+  const { mcp, actions } = await setup(t);
+
+  await actions.read_document({ document: 'hyperclay:7' });
+  await actions.read_document({ document: 'hyperclay:7' });
+
+  assert.equal(mcp.state.calls, 2);
+  assert.equal(mcp.state.agentCalls, 1);
+  assert.equal(mcp.state.tokenCalls, 0);
+});
+
+test('a file on this computer never waits on asking hyperclay.com whether it takes the browser sign-in', async () => {
+  let asked = 0;
+  const forwarded = forwardHyperclay({ read_document: async () => ({ html: 'the local marker' }) }, {
+    resolve: async () => ({ host: 'htmlclay' }),
+    isBrowserSignIn: async () => true,
+    agentApiTakesSignIn: async () => {
+      asked += 1;
+      return true;
+    },
+    call: async () => {
+      throw new Error('sent to /mcp');
+    },
+  });
+
+  assert.equal((await forwarded.read_document({ document: '/Users/me/page.html' })).html, 'the local marker');
+  assert.equal(asked, 0);
 });

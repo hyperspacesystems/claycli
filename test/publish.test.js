@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { ClayError } from '../src/errors.js';
-import { etagOf, planPublish, readLocal, runPublish, walkFolder } from '../src/publish.js';
+import { etagOf, planPrune, planPublish, readLocal, runPublish, walkFolder } from '../src/publish.js';
 
 async function folder(t, files) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'clay-publish-'));
@@ -363,4 +363,138 @@ test('keeps a page create pending even when something sits at its path', async (
   assert.deepEqual(result.pending, ['index.html']);
   assert.equal(result.subdomain.claimed, false);
   assert.deepEqual(remote.calls.filter((call) => call[0] === 'claim'), []);
+});
+
+test('plans a prune of remote-only files with their listing etags, never site.json, a nested site, a skipped folder, a file with no etag, a collection record, a name that differs only in case or the site\'s _redirects', async (t) => {
+  const root = await folder(t, {
+    'index.html': '<html></html>',
+    'docs/index.html': '<html>docs</html>',
+    'docs/site.json': '{}\n',
+    'shared/logo.png': 'png',
+  });
+  await fs.symlink(path.join(root, 'shared'), path.join(root, 'assets'));
+  const { files, skipped } = await walkFolder(root);
+  const { local, refused } = await readLocal(files, 'demos/maya');
+  const remote = [
+    { path: 'demos/maya/index.html', kind: 'document', etag: 'P1' },
+    { path: 'demos/maya/site.json', kind: 'file', etag: 'S1' },
+    { path: 'demos/maya/old.html', kind: 'document', etag: 'P2' },
+    { path: 'demos/maya/css', kind: 'folder', etag: null, site: false },
+    { path: 'demos/maya/css/old.css', kind: 'file', etag: 'C1' },
+    { path: 'demos/maya/broken.png', kind: 'file', etag: null },
+    { path: 'demos/maya/blog', kind: 'folder', etag: null, site: true },
+    { path: 'demos/maya/blog/post.html', kind: 'document', etag: 'B1' },
+    { path: 'demos/maya/shop/site.json', kind: 'file', etag: 'S2' },
+    { path: 'demos/maya/shop/index.html', kind: 'document', etag: 'H1' },
+    { path: 'demos/maya/docs/old.html', kind: 'document', etag: 'D1' },
+    { path: 'demos/maya/assets/logo.png', kind: 'file', etag: 'L1' },
+    { path: 'demos/maya/rsvp/records/1.json', kind: 'file', etag: 'R1', managed: true },
+    { path: 'demos/maya/shared/LOGO.png', kind: 'file', etag: 'L2' },
+    { path: 'demos/maya/_redirects', kind: 'file', etag: 'R2' },
+    { path: 'demos/other/page.html', kind: 'document', etag: 'O1' },
+  ];
+  const plan = planPublish({ local, remote, to: 'demos/maya' });
+
+  const doomed = planPrune({ local, remote, to: 'demos/maya', skipped, refused: [...refused, ...plan.refused] });
+
+  assert.deepEqual(skipped.map((entry) => [entry.path, entry.reason]), [['assets', 'symlink']]);
+  assert.deepEqual(doomed, [
+    { path: 'css/old.css', etag: 'C1', kind: 'file' },
+    { path: 'old.html', etag: 'P2', kind: 'document' },
+  ]);
+});
+
+function pruneRemote({ trash = {} } = {}) {
+  const remote = fakeRemote();
+  remote.trashFile = async (filePath, etag) => {
+    remote.calls.push(['trash', filePath, etag]);
+    const next = trash[filePath]?.shift();
+    if (next) throw next();
+    return { id: 9, kind: 'file', path: filePath, trashed: true, restoreBy: '2027-01-14T12:00:00.000Z' };
+  };
+  return remote;
+}
+
+const DOOMED = [
+  { path: 'css/old.css', etag: 'C1', kind: 'file' },
+  { path: 'old.html', etag: 'P2', kind: 'document' },
+];
+
+test('prunes after site.json with each listing etag, then claims the address', async (t) => {
+  const root = await folder(t, { 'index.html': '<html></html>' });
+  const { files } = await walkFolder(root);
+  const { local } = await readLocal(files, 'demos/maya');
+  const plan = planPublish({ local, remote: [], to: 'demos/maya' });
+  const remote = pruneRemote();
+
+  const result = await runPublish({ plan, to: 'demos/maya', remote, subdomain: 'maya', prune: { files: DOOMED, max: 25 }, wait: async () => {} });
+
+  assert.deepEqual(remote.calls, [
+    ['put', 'demos/maya/index.html', 'create'],
+    ['put', 'demos/maya/site.json', 'create'],
+    ['trash', 'demos/maya/css/old.css', 'C1'],
+    ['trash', 'demos/maya/old.html', 'P2'],
+    ['claim', 'demos/maya', 'maya'],
+  ]);
+  assert.deepEqual(result.trashed, ['css/old.css', 'old.html']);
+  assert.deepEqual(result.trashFailed, []);
+  assert.deepEqual(result.prune, { count: 2, max: 25 });
+});
+
+test('moves nothing over the cap or after an upload did not land, and still uploads', async (t) => {
+  const root = await folder(t, { 'index.html': '<html></html>', 'style.css': 'p{}' });
+  const { files } = await walkFolder(root);
+  const { local } = await readLocal(files, 'demos/maya');
+  const plan = planPublish({ local, remote: [], to: 'demos/maya' });
+
+  const over = pruneRemote();
+  const capped = await runPublish({ plan, to: 'demos/maya', remote: over, prune: { files: DOOMED, max: 1 }, wait: async () => {} });
+  assert.deepEqual(capped.created, ['style.css', 'index.html', 'site.json']);
+  assert.deepEqual(capped.prune, { refused: 'too-many', count: 2, max: 1 });
+  assert.deepEqual(capped.trashed, []);
+  assert.deepEqual(over.calls.filter((call) => call[0] === 'trash'), []);
+
+  const failing = pruneRemote();
+  failing.putFile = async (filePath) => {
+    failing.calls.push(['put', filePath]);
+    if (filePath.endsWith('/style.css')) throw new ClayError('managed', 'That file is managed.');
+    return { path: filePath, etag: 'X', changed: true, created: true };
+  };
+  const failed = await runPublish({ plan, to: 'demos/maya', remote: failing, prune: { files: DOOMED, max: 25 }, wait: async () => {} });
+  assert.deepEqual(failed.prune, { refused: 'upload-incomplete', count: 2, max: 25 });
+  assert.deepEqual(failing.calls.filter((call) => call[0] === 'trash'), []);
+
+  const refusing = pruneRemote();
+  const refused = await runPublish({ plan, to: 'demos/maya', remote: refusing, refused: [{ path: 'About.html', reason: 'page-name' }], prune: { files: DOOMED, max: 25 }, wait: async () => {} });
+  assert.deepEqual(refused.prune, { refused: 'upload-incomplete', count: 2, max: 25 });
+  assert.deepEqual(refusing.calls.filter((call) => call[0] === 'trash'), []);
+});
+
+test('reports a refused move and goes on, waits out a short rate limit, and does not sit out the hourly one', async (t) => {
+  const root = await folder(t, { 'index.html': '<html></html>' });
+  const { files } = await walkFolder(root);
+  const { local } = await readLocal(files, 'demos/maya');
+  const plan = planPublish({ local, remote: [{ path: 'demos/maya/site.json', kind: 'file', etag: 'S1' }], to: 'demos/maya' });
+  const limited = (retryAfter) => () => new ClayError('rate-limited', 'Slow down.', { retryable: true, details: { retryAfter } });
+  const remote = pruneRemote({ trash: {
+    'demos/maya/a.html': [() => new ClayError('has-address', 'This page has its own address.')],
+    'demos/maya/b.css': [limited(2)],
+    'demos/maya/c.css': [limited(1800)],
+  } });
+  const waits = [];
+
+  const result = await runPublish({
+    plan,
+    to: 'demos/maya',
+    remote,
+    prune: { files: [{ path: 'a.html', etag: 'A' }, { path: 'b.css', etag: 'B' }, { path: 'c.css', etag: 'C' }], max: 25 },
+    wait: async (seconds) => { waits.push(seconds); },
+  });
+
+  assert.deepEqual(result.trashed, ['b.css']);
+  assert.deepEqual(result.trashFailed.map((entry) => [entry.path, entry.code]), [['a.html', 'has-address'], ['c.css', 'rate-limited']]);
+  assert.deepEqual(waits, [2]);
+  assert.deepEqual(remote.calls.filter((call) => call[0] === 'trash').map((call) => call[1]), [
+    'demos/maya/a.html', 'demos/maya/b.css', 'demos/maya/b.css', 'demos/maya/c.css',
+  ]);
 });

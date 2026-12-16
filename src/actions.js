@@ -5,7 +5,7 @@ import { applyEdits } from './html/edit.js';
 import { find } from './html/find.js';
 import { outline } from './html/outline.js';
 import { range as sliceRange, select as selectMatches } from './html/select.js';
-import { planPublish, readLocal, runPublish, walkFolder } from './publish.js';
+import { PRUNE_LIMIT, PRUNE_MAX, planPrune, planPublish, readLocal, runPublish, walkFolder } from './publish.js';
 import { createSession } from './session.js';
 
 const KEY_PATTERN = /hc(?:ak|at|rt)_[0-9a-f]{64}/;
@@ -271,6 +271,14 @@ export function createActions({ adapters, resolve, session = createSession(), re
     },
 
     async read_data(input = {}) {
+      if (given(input.site)) {
+        const { host, adapter, id, ref } = await nodeFor(input);
+        const result = await adapter.readSiteData(id);
+        const key = `site-data:${ref}`;
+        session.remember(key, { etag: result.etag });
+        session.markSeen(key, result.etag);
+        return { ref, host, etag: result.etag, data: result.data };
+      }
       const { host, adapter, id, ref } = await targetFor(input);
       const result = await adapter.readData(id);
       const stored = session.latest(ref);
@@ -283,6 +291,20 @@ export function createActions({ adapters, resolve, session = createSession(), re
 
     async write_data(input = {}) {
       refuseReadOnly();
+      if (given(input.site)) {
+        const { host, adapter, id, ref } = await nodeFor(input);
+        refuseSecret(JSON.stringify(input.data));
+        const key = `site-data:${ref}`;
+        const etag = etagFor(input, key);
+        const result = await adapter.writeSiteData(id, { data: input.data, replace: input.replace === true, etag });
+        afterWrite(key, result.etag);
+        return { ref, host, etag: result.etag, changed: result.changed, pages: result.pages ?? null };
+      }
+      if (input.replace === true) {
+        throw new ClayError('invalid-argument', 'replace works with a site only.', {
+          hint: 'Pass site to replace a site\'s shared values, or leave replace out for a page.',
+        });
+      }
       const { host, adapter, id, ref } = await targetFor(input);
       refuseSecret(JSON.stringify(input.data));
       const etag = etagFor(input, ref);
@@ -392,12 +414,56 @@ export function createActions({ adapters, resolve, session = createSession(), re
 
     async list_sites(input = {}) {
       const { adapter } = hyperclayAdapterFor(input, 'listSites');
-      return adapter.listSites({ account: input.account, cursor: input.cursor });
+      if (!given(input.site)) return adapter.listSites({ account: input.account, cursor: input.cursor });
+      const site = await adapter.siteView({ site: input.site, account: input.account });
+      const part = async (run) => {
+        try {
+          return await run();
+        } catch (error) {
+          if (!(error instanceof ClayError)) throw error;
+          return { error: { code: error.code, message: error.message } };
+        }
+      };
+      const [domains, newsletter, comments, visits] = await Promise.all([
+        part(async () => (await adapter.domainStatus('sites', site.id)).domains ?? []),
+        part(async () => {
+          requireNewsletters(adapter);
+          return (await adapter.newsletter('sites', site.id)).newsletter ?? null;
+        }),
+        part(async () => {
+          requireComments(adapter);
+          const listed = await adapter.listComments('sites', site.id, { status: 'pending', limit: 200 });
+          return { pending: (listed.comments ?? []).length, more: listed.nextAfter != null };
+        }),
+        part(async () => {
+          if (!adapter.analytics) throw new ClayError('host-unavailable', 'Site analytics live on hyperclay.com only.');
+          return (await adapter.analytics('sites', site.id, 'summary', { days: 7 })).data ?? null;
+        }),
+      ]);
+      return { ...site, domains, newsletter, comments, visits };
     },
 
     async list_files(input = {}) {
       const { adapter } = hyperclayAdapterFor(input, 'listFiles');
       return adapter.listFiles({ account: input.account, path: input.path ?? '', cursor: input.cursor });
+    },
+
+    async trash_file(input = {}) {
+      refuseReadOnly();
+      const { host, adapter } = hyperclayAdapterFor(input, 'trashFile');
+      return { host, ...(await adapter.trashFile(String(input.path ?? ''), { account: input.account, etag: input.etag })) };
+    },
+
+    async list_trash(input = {}) {
+      const { adapter } = hyperclayAdapterFor(input, 'listTrash');
+      return adapter.listTrash({ account: input.account, path: input.path ?? '', cursor: input.cursor });
+    },
+
+    async restore_from_trash(input = {}) {
+      refuseReadOnly();
+      const { host, adapter } = hyperclayAdapterFor(input, 'restoreFromTrash');
+      const result = await adapter.restoreFromTrash(input.id);
+      return { host, ...(result.kind === 'document' ? { ref: `hyperclay:${result.id}` } : {}), ...result };
     },
 
     async add_domain(input = {}) {
@@ -648,12 +714,32 @@ export function createActions({ adapters, resolve, session = createSession(), re
       if (!to || to.split('/').some((segment) => !segment || segment === '.' || segment === '..')) {
         throw new ClayError('invalid-argument', 'Name the folder in your account to publish to, such as demos/maya.');
       }
+      const prune = input.prune === true;
+      const pruneMax = input.pruneMax ?? PRUNE_MAX;
+      if (input.pruneMax !== undefined && !prune) {
+        throw new ClayError('invalid-argument', 'pruneMax goes with prune.');
+      }
+      if (!Number.isInteger(pruneMax) || pruneMax < 1 || pruneMax > PRUNE_LIMIT) {
+        throw new ClayError('invalid-argument', `pruneMax is a whole number from 1 to ${PRUNE_LIMIT}.`);
+      }
+      if (prune) await adapter.requireTrash();
       const root = path.resolve(cwd, String(input.folder ?? ''));
       const { files, skipped } = await walkFolder(root);
       const { local, refused: refusedLocally } = await readLocal(files, to);
       const remoteFiles = await adapter.listAllFiles({ account: input.account, path: to });
+      // A prune empties what the local folder lacks, so it runs only on a folder that is already a
+      // site: a first publish into a plain folder full of other things must never clear it.
+      if (prune && !remoteFiles.some((entry) => entry.path === `${to}/site.json` && entry.kind === 'file')) {
+        throw new ClayError('prune-needs-site', `${to} is not a site on hyperclay.com yet, so nothing there can be pruned.`, {
+          hint: 'Publish once without prune, check the folder with list_files, then publish again with prune.',
+        });
+      }
       const plan = planPublish({ local, remote: remoteFiles, to });
       const refused = [...refusedLocally, ...plan.refused];
+      const doomed = prune ? planPrune({ local, remote: remoteFiles, to, skipped, refused }) : [];
+      const pruneView = () => (doomed.length > pruneMax
+        ? { refused: 'too-many', count: doomed.length, max: pruneMax }
+        : { count: doomed.length, max: pruneMax });
       const summary = {
         host,
         to,
@@ -664,6 +750,7 @@ export function createActions({ adapters, resolve, session = createSession(), re
         remoteOnly: plan.remoteOnly,
         skipped,
         refused,
+        ...(prune ? { trash: doomed.map((entry) => entry.path), prune: pruneView() } : {}),
       };
       if (input.dryRun === true) return summary;
       const result = await runPublish({
@@ -671,18 +758,28 @@ export function createActions({ adapters, resolve, session = createSession(), re
         to,
         subdomain: input.subdomain ?? null,
         refused,
+        prune: prune ? { files: doomed, max: pruneMax } : null,
         remote: {
           putFile: (filePath, bytes, options) => adapter.putFile(filePath, bytes, { ...options, account: input.account }),
           listAllFiles: (folderPath) => adapter.listAllFiles({ account: input.account, path: folderPath }),
+          trashFile: (filePath, etag) => adapter.trashFile(filePath, { account: input.account, etag }),
           claimSubdomain: async (sitePath, name) => {
             const { id } = await adapter.locateSite({ site: sitePath, account: input.account });
             return adapter.claimSiteSubdomain(id, name);
           },
         },
       });
+      let url = null;
+      try {
+        const view = await adapter.siteView({ site: to, account: input.account });
+        url = view.address ?? view.url ?? null;
+      } catch (error) {
+        if (!(error instanceof ClayError)) throw error;
+      }
       return {
         host,
         to,
+        url,
         dryRun: false,
         created: result.created,
         replaced: result.replaced,
@@ -693,6 +790,7 @@ export function createActions({ adapters, resolve, session = createSession(), re
         skipped,
         refused,
         subdomain: result.subdomain,
+        ...(prune ? { trashed: result.trashed, trashFailed: result.trashFailed, prune: result.prune } : {}),
       };
     },
   };

@@ -6,12 +6,17 @@ import { ClayError } from './errors.js';
 
 export const MAX_FILES = 2000;
 export const MAX_FOLDER_DEPTH = 5;
+// How many remote-only files one publish moves to the Trash: 25 unless the person asks for more,
+// never more than the server's hourly 100 per key.
+export const PRUNE_MAX = 25;
+export const PRUNE_LIMIT = 100;
 const TOOLING = new Set(['node_modules', 'bower_components', 'CVS']);
 const KEY = /hc(?:ak|at|rt)_[0-9a-f]{64}/;
 const PAGE = /^[a-z0-9_-]+\.(html|htmlclay)$/;
 const FOLDER = /^[a-z0-9_-]+$/;
 const HTML_LIKE = /\.(htm|shtml|xht|xhtml)$/i;
 const STORE = 'site.json';
+const REDIRECTS = '_redirects';
 
 export const etagOf = (bytes) => createHash('sha256').update(bytes).digest('hex').slice(0, 16);
 export const isPage = (filePath) => /\.(html|htmlclay)$/.test(filePath);
@@ -81,7 +86,8 @@ export async function readLocal(files, to) {
 
 // The publish plan against the remote listing of `to`. Pages are always sent as conditional
 // replacements, because the server stores formatted HTML and answers changed: false when nothing
-// changed. Other files are compared by etag. Remote-only files are reported and never touched.
+// changed. Other files are compared by etag. Remote-only files are reported here; only a prune
+// (planPrune) moves any of them to the Trash.
 export function planPublish({ local, remote, to }) {
   const prefix = `${to}/`;
   const remoteFiles = new Map(remote
@@ -109,24 +115,58 @@ export function planPublish({ local, remote, to }) {
   return { steps, refused, remoteOnly };
 }
 
+// The remote-only files a prune moves to the Trash, each with the etag the listing gave. Never
+// site.json, never anything inside a nested site folder (one with its own site.json, here or on
+// hyperclay.com), and never anything at or under a path this publish skipped or refused, such as a
+// symlinked folder whose files are still served. A file with no etag cannot be judged, so it stays.
+// A file the listing marks managed (a collection record) was never published, so it stays, and so
+// does one whose name matches a local file but for case, which a page may still link to. The site's
+// _redirects stays too: it may have been written in the dashboard, and without it every old address
+// it sends on would answer 404.
+export function planPrune({ local, remote, to, skipped = [], refused = [] }) {
+  const prefix = `${to}/`;
+  const under = (relPath, base) => relPath === base || relPath.startsWith(`${base}/`);
+  const nestedSites = new Set();
+  for (const entry of remote) {
+    if (!entry.path.startsWith(prefix)) continue;
+    const relPath = entry.path.slice(prefix.length);
+    if (entry.kind === 'folder' && entry.site === true) nestedSites.add(relPath);
+    if (entry.kind !== 'folder' && relPath.endsWith(`/${STORE}`)) nestedSites.add(relPath.slice(0, -STORE.length - 1));
+  }
+  for (const file of local) if (file.path.endsWith(`/${STORE}`)) nestedSites.add(file.path.slice(0, -STORE.length - 1));
+  const held = [...skipped, ...refused].map((entry) => entry.path);
+  const localPaths = new Set(local.map((file) => file.path.toLowerCase()));
+  return remote
+    .filter((entry) => entry.path.startsWith(prefix) && entry.kind !== 'folder' && entry.managed !== true
+      && typeof entry.etag === 'string' && entry.etag)
+    .map((entry) => ({ path: entry.path.slice(prefix.length), etag: entry.etag, kind: entry.kind }))
+    .filter((entry) => entry.path !== STORE && entry.path !== REDIRECTS && !localPaths.has(entry.path.toLowerCase())
+      && ![...nestedSites].some((site) => under(entry.path, site))
+      && !held.some((base) => under(entry.path, base)))
+    .sort((a, b) => a.path.localeCompare(b.path));
+}
+
 const MAX_RETRIES = 3;
 const sleep = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
 
-async function withRetries(send, wait) {
+// `longest` is the longest wait worth sitting through: the hourly Trash window can answer an hour,
+// and waiting a minute three times for each file would only hang the publish.
+async function withRetries(send, wait, { longest = Infinity } = {}) {
   for (let attempt = 0; ; attempt += 1) {
     try {
       return await send();
     } catch (error) {
       const seconds = error?.details?.retryAfter;
-      if (!error?.retryable || attempt >= MAX_RETRIES) throw error;
+      if (!error?.retryable || attempt >= MAX_RETRIES || (Number.isFinite(seconds) && seconds > longest)) throw error;
       await wait(Math.min(Number.isFinite(seconds) ? seconds : 5, 60));
     }
   }
 }
 
-// `remote` is { putFile(path, bytes, { create, etag }), listAllFiles(path), claimSubdomain(sitePath, name) }.
-// File bytes never appear in the answer: only paths, counts and codes.
-export async function runPublish({ plan, to, remote, subdomain = null, refused = [], wait = sleep }) {
+// `remote` is { putFile(path, bytes, { create, etag }), listAllFiles(path), claimSubdomain(sitePath, name),
+// trashFile(path, etag) }. File bytes never appear in the answer: only paths, counts and codes.
+// `prune` is { files, max } from planPrune, or null to leave remote-only files alone.
+export async function runPublish({ plan, to, remote, subdomain = null, refused = [], prune = null, wait = sleep }) {
   const result = { created: [], replaced: [], unchanged: [], failed: [], pending: [], subdomain: null };
   for (const step of plan.steps) {
     if (step.action === 'unchanged') { result.unchanged.push(step.path); continue; }
@@ -162,6 +202,29 @@ export async function runPublish({ plan, to, remote, subdomain = null, refused =
     result.pending = still;
   } else {
     result.pending = [];
+  }
+  // Pruning runs last, after site.json, and only when every file landed: a site whose new pages did
+  // not all arrive keeps its old ones. Over the cap nothing moves, so a wrong target folder or a
+  // half-empty local copy cannot clear a site.
+  if (prune) {
+    const count = prune.files.length;
+    result.trashed = [];
+    result.trashFailed = [];
+    if (count > prune.max) {
+      result.prune = { refused: 'too-many', count, max: prune.max };
+    } else if (result.failed.length || result.pending.length || refused.length) {
+      result.prune = { refused: 'upload-incomplete', count, max: prune.max };
+    } else {
+      result.prune = { count, max: prune.max };
+      for (const file of prune.files) {
+        try {
+          await withRetries(() => remote.trashFile(`${to}/${file.path}`, file.etag), wait, { longest: 60 });
+          result.trashed.push(file.path);
+        } catch (error) {
+          result.trashFailed.push({ path: file.path, code: error?.code ?? 'error', message: error?.message ?? String(error) });
+        }
+      }
+    }
   }
   if (subdomain) {
     if (result.failed.length || result.pending.length || refused.length) {

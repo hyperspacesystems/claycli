@@ -116,13 +116,13 @@ test('hostedTools offers every stdio tool but publish_site, with no host and a r
   const hosted = hostedTools();
 
   assert.deepEqual(hosted.map((tool) => tool.name), names.filter((name) => name !== 'publish_site'));
-  assert.equal(hosted.length, 35);
+  assert.equal(hosted.length, 38);
 
   for (const tool of hosted) {
     assert.ok(!('host' in tool.inputSchema), tool.name);
   }
 
-  for (const name of ['write_data', 'edit_document', 'save_document', 'restore_version']) {
+  for (const name of ['write_data', 'edit_document', 'save_document', 'restore_version', 'trash_file']) {
     const tool = hosted.find((entry) => entry.name === name);
     assert.ok(tool, name);
     assert.equal(tool.inputSchema.etag.safeParse(undefined).success, false, name);
@@ -179,7 +179,7 @@ test('the hosted server answers listTools and read_document over real HTTP with 
     listed.tools.map((tool) => tool.name),
     TOOLS.map((tool) => tool.name).filter((name) => name !== 'publish_site'),
   );
-  assert.equal(listed.tools.length, 35);
+  assert.equal(listed.tools.length, 38);
 
   const read = await client.callTool({ name: 'read_document', arguments: { document: 'hyperclay:7' } });
   assert.equal(read.isError, undefined);

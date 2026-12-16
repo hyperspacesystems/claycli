@@ -5,6 +5,7 @@ import readline from 'node:readline';
 import { ClayError, asClayError, exitCode, redact } from './errors.js';
 import { baseUrl, isAgentKey, readCredential, readSavedCredential, removeKey, saveKey } from './credentials.js';
 import { browserLogin, listenLogin, openBrowser, pendingPath, revokeCredential, startLogin, waitLogin } from './oauth.js';
+import { browserSignIn } from './hosts/hyperclay-mcp.js';
 import { whoami } from './hosts/whoami.js';
 import { runMcp } from './mcp.js';
 import { buildActions } from './runtime.js';
@@ -23,8 +24,8 @@ Usage:
   claycli read <document> [--select <css>] [--range <start:length>] [--max-chars <n>]
   claycli read <document> --outline [--depth <n>]
   claycli read <document> (--find <text> | --regex <pattern>) [--limit <n>]
-  claycli data <document>
-  claycli data <document> --write <json|-> --if-match <etag>
+  claycli data <document> [--write <json|-> --if-match <etag>]
+  claycli data --site <site> [--write <json|-> --if-match <etag> [--replace-all]] [--account <name>]
   claycli edit <document> (--find <text> --replace <text> [--occurrence <n>] | --edits <file.json>) --if-match <etag>
   claycli save <document> --file <path|-> --if-match <etag>
   claycli create <path> --file <path|-> [--account <name>]
@@ -32,7 +33,7 @@ Usage:
   claycli version <document> <version-id> [--select <css>] [--range <start:length>]
   claycli restore <document> <version-id> --if-match <etag>
   claycli subdomain (<document> | --site <site>) <name> [--account <name>]
-  claycli sites [--account <name>] [--cursor <id>]
+  claycli sites [<site>] [--account <name>] [--cursor <id>]
   claycli files <path> [--account <name>] [--cursor <id>]
   claycli domain add (<document> | --site <site>) <domain> [--also-www]
   claycli domain status (<document> | --site <site>)
@@ -51,7 +52,8 @@ Usage:
   claycli newsletter send (<document> | --site <site>) <issue> --version <n> (--audience <n> | --at <ISO time>)
   claycli newsletter (cancel | resume) (<document> | --site <site>) <issue>
   claycli analytics (<document> | --site <site>) <report> [--days <n> | --from <YYYY-MM-DD> --to <YYYY-MM-DD>] [--dim <name>] [--page <document>] [--steps <file|->] [--window <minutes>]
-  claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--dry-run]
+  claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--prune [--prune-max <n>]] [--dry-run]
+  claycli trash (list <folder> [--cursor <id>] | file <path> --if-match <etag> | restore <id>) [--account <name>]
 
 Commands that take a <document> also take --json, --host <host> and --hyperclay-url <url>.
 Your agent key is only read from stdin or the CLAY_CLI_KEY environment variable.
@@ -217,28 +219,33 @@ async function status(argv, { stdout, env }) {
   if (!credential) {
     throw new ClayError('key-missing', NOT_SIGNED_IN);
   }
-  if (credential.kind === 'oauth') {
+  // A browser sign-in is read from /whoami like a key, with its access token. A server whose agent
+  // API does not take browser sign-ins yet can only say that one is saved.
+  const browser = credential.kind === 'oauth';
+  const info = browser ? await browserSignIn({ base, env }).agentApi() : await whoami(base, credential.key);
+  if (!info) {
     if (flags.json) stdout.write(`${JSON.stringify({ signedIn: true, through: 'browser', base }, null, 2)}\n`);
     else stdout.write(`Signed in to ${base} through the browser.\n`);
     return 0;
   }
-  const key = credential.key;
-  const info = await whoami(base, key);
   if (flags.json) {
-    stdout.write(`${JSON.stringify({ person: info.person, key: info.key }, null, 2)}\n`);
+    stdout.write(`${JSON.stringify({ signedIn: true, base, person: info.person, key: info.key, ...(browser ? { through: 'browser' } : {}) }, null, 2)}\n`);
     return 0;
   }
   const k = info.key || {};
   stdout.write(`Signed in as ${info.person?.username}\n`);
-  stdout.write(`Key: "${k.name}" (${k.prefix}\u2026, ${k.access}, ${scopeLabel(k.scope)})\n`);
+  if (browser) stdout.write(`Browser sign-in: "${k.name}" (${k.access}, ${scopeLabel(k.scope)})\n`);
+  else stdout.write(`Key: "${k.name}" (${k.prefix}\u2026, ${k.access}, ${scopeLabel(k.scope)})\n`);
   stdout.write(`Expires: ${expiresLabel(k.expiresAt)}\n`);
+  if (typeof k.canSendNewsletters === 'boolean') stdout.write(`Can send newsletters: ${k.canSendNewsletters ? 'yes' : 'no'}\n`);
+  if (typeof k.canTrashFiles === 'boolean') stdout.write(`Can move files to Trash: ${k.canTrashFiles ? 'yes' : 'no'}\n`);
   return 0;
 }
 
 const COMMAND_USAGE = {
   list: 'Usage: claycli list [where] [--cursor <id>]',
   read: 'Usage: claycli read <document> [--select <css>] [--range <start:length>] [--max-chars <n>] [--outline [--depth <n>]] [--find <text> | --regex <pattern> [--limit <n>]]',
-  data: 'Usage: claycli data <document> [--write <json|-> --if-match <etag>]',
+  data: 'Usage: claycli data <document> [--write <json|-> --if-match <etag>]\n       claycli data --site <site> [--write <json|-> --if-match <etag> [--replace-all]] [--account <name>]',
   edit: 'Usage: claycli edit <document> (--find <text> --replace <text> [--occurrence <n>] | --edits <file.json>) --if-match <etag>',
   save: 'Usage: claycli save <document> --file <path|-> --if-match <etag>',
   create: 'Usage: claycli create <path> --file <path|-> [--account <name>]',
@@ -246,14 +253,15 @@ const COMMAND_USAGE = {
   version: 'Usage: claycli version <document> <version-id> [--select <css>] [--range <start:length>]',
   restore: 'Usage: claycli restore <document> <version-id> --if-match <etag>',
   subdomain: 'Usage: claycli subdomain (<document> | --site <site>) <name> [--account <name>]',
-  sites: 'Usage: claycli sites [--account <name>] [--cursor <id>]',
+  sites: 'Usage: claycli sites [<site>] [--account <name>] [--cursor <id>]',
   files: 'Usage: claycli files <path> [--account <name>] [--cursor <id>]',
   domain: 'Usage: claycli domain (add (<document> | --site <site>) <domain> [--also-www] | status (<document> | --site <site>))',
   share: 'Usage: claycli share (status <document> | create <document> (view | edit))',
   comments: 'Usage: claycli comments (list (<document> | --site <site>) [--status <status>] [--thread <name>] [--after <id>] [--limit <n>] | (approve | reject | restore | delete) <document> <id...> | reply <document> <id> --body <text> | mode (<document> | --site <site>) (auto-clean | pre-moderate-all) [--scope page|site])',
   newsletter: 'Usage: claycli newsletter ((status | issues) (<document> | --site <site>) | (show | test) (<document> | --site <site>) <issue> | draft (<document> | --site <site>) [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->] [--from-page <document>] | update (<document> | --site <site>) <issue> --version <n> [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->] | setup (<document> | --site <site>) (--create | --save) [--name <text>] [--from-name <text>] [--reply-to <email>] [--postal-address <text>] [--welcome on|off] [--welcome-subject <text>] [--welcome-file <path|->] | domain (<document> | --site <site>) (set <domain> [--from <local part>] | verify) | send (<document> | --site <site>) <issue> --version <n> (--audience <n> | --at <ISO time>) | (cancel | resume) (<document> | --site <site>) <issue>)',
   analytics: 'Usage: claycli analytics (<document> | --site <site>) (summary | timeseries | pages | sources | scroll | sections | goals | funnel | funnels | frustration | errors | vitals | crawlers) [--days <n> | --from <YYYY-MM-DD> --to <YYYY-MM-DD>] [--dim <name>] [--page <document>] [--steps <file|->] [--window <minutes>]',
-  publish: 'Usage: claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--dry-run]',
+  publish: 'Usage: claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--prune [--prune-max <n>]] [--dry-run]',
+  trash: 'Usage: claycli trash (list <folder> [--cursor <id>] | file <path> --if-match <etag> | restore <id>) [--account <name>]',
   mcp: 'Usage: claycli mcp [--read-only] [--hosts <a,b>]',
 };
 
@@ -305,6 +313,7 @@ const FLAG_NAMES = {
   '--audience': 'audience',
   '--at': 'at',
   '--scope': 'scope',
+  '--prune-max': 'pruneMax',
 };
 
 const BOOLEAN_FLAGS = {
@@ -315,6 +324,8 @@ const BOOLEAN_FLAGS = {
   '--dry-run': 'dryRun',
   '--create': 'create',
   '--save': 'save',
+  '--replace-all': 'replaceAll',
+  '--prune': 'prune',
 };
 
 function usageFailure(usage) {
@@ -464,9 +475,9 @@ async function readCommand(argv, context) {
 async function dataCommand(argv, context) {
   const usage = COMMAND_USAGE.data;
   const { flags, positionals } = parseCommandArgv(argv, usage);
-  requirePositionals(positionals, 1, usage);
+  const { input } = nodeInput(positionals, flags, usage, 0);
+  if (flags.replaceAll && (flags.write === undefined || input.site === undefined)) throw usageFailure(usage);
   const actions = await buildForDocument(context, flags);
-  const input = documentInput(positionals, flags);
 
   if (flags.write === undefined) {
     printResult(await actions.read_data(input), flags, context);
@@ -486,9 +497,11 @@ async function dataCommand(argv, context) {
     });
   }
   input.data = data;
+  if (flags.replaceAll) input.replace = true;
   if (flags.ifMatch !== undefined) input.etag = flags.ifMatch;
-  printResult(await actions.write_data(input), flags, context);
-  return 0;
+  const result = await actions.write_data(input);
+  printResult(result, flags, context);
+  return result.pages?.failed?.length ? 1 : 0;
 }
 
 async function editCommand(argv, context) {
@@ -593,9 +606,11 @@ async function subdomainCommand(argv, context) {
 
 async function sitesCommand(argv, context) {
   const usage = COMMAND_USAGE.sites;
-  const { flags } = parseCommandArgv(argv, usage);
+  const { flags, positionals } = parseCommandArgv(argv, usage);
+  if (positionals.length > 1 || (positionals.length === 1 && flags.cursor !== undefined)) throw usageFailure(usage);
   const actions = await buildForDocument(context, flags);
   const input = {};
+  if (positionals.length === 1) input.site = positionals[0];
   if (flags.account !== undefined) input.account = flags.account;
   if (flags.cursor !== undefined) input.cursor = flags.cursor;
   printResult(await actions.list_sites(input), flags, context);
@@ -799,9 +814,40 @@ async function publishCommand(argv, context) {
   const input = { folder: positionals[0], to: positionals[1], dryRun: flags.dryRun === true };
   if (flags.subdomain !== undefined) input.subdomain = flags.subdomain;
   if (flags.account !== undefined) input.account = flags.account;
+  if (flags.pruneMax !== undefined && flags.prune !== true) throw usageFailure(usage);
+  if (flags.prune === true) input.prune = true;
+  if (flags.pruneMax !== undefined) input.pruneMax = parseWholeNumber(flags.pruneMax, usage);
   const result = await actions.publish_site(input);
   printResult(result, flags, context);
-  return result.failed?.length || result.pending?.length || result.refused?.length || (input.subdomain !== undefined && !result.subdomain?.claimed) ? 1 : 0;
+  const incomplete = result.failed?.length || result.pending?.length || result.refused?.length || (input.subdomain !== undefined && !result.subdomain?.claimed);
+  return incomplete || result.trashFailed?.length || result.prune?.refused ? 1 : 0;
+}
+
+async function trashCommand(argv, context) {
+  const usage = COMMAND_USAGE.trash;
+  const [verb, ...rest] = argv;
+  const { flags, positionals } = parseCommandArgv(rest, usage);
+  if (positionals.length !== 1) throw usageFailure(usage);
+  const input = {};
+  if (flags.account !== undefined) input.account = flags.account;
+  let run;
+  if (verb === 'list') {
+    input.path = positionals[0];
+    if (flags.cursor !== undefined) input.cursor = flags.cursor;
+    run = (actions) => actions.list_trash(input);
+  } else if (verb === 'file') {
+    if (flags.ifMatch === undefined) throw usageFailure(usage);
+    input.path = positionals[0];
+    input.etag = flags.ifMatch;
+    run = (actions) => actions.trash_file(input);
+  } else if (verb === 'restore') {
+    run = (actions) => actions.restore_from_trash({ id: positionals[0] });
+  } else {
+    throw usageFailure(usage);
+  }
+  const actions = await buildForDocument(context, flags);
+  printResult(await run(actions), flags, context);
+  return 0;
 }
 
 async function mcpCommand(argv, context) {
@@ -849,6 +895,7 @@ async function dispatch(argv, context) {
   if (command === 'newsletter') return newsletterCommand(rest, context);
   if (command === 'analytics') return analyticsCommand(rest, context);
   if (command === 'publish') return publishCommand(rest, context);
+  if (command === 'trash') return trashCommand(rest, context);
   context.stderr.write(USAGE);
   return 1;
 }
