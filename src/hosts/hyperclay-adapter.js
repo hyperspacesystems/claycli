@@ -216,6 +216,10 @@ export function hyperclayAdapter(client) {
       await requireFeature('folder-subdomain');
       return client.claimSiteSubdomain(id, subdomain);
     },
+    async releaseSiteSubdomain(id) {
+      await requireFeature('release-subdomain');
+      return client.releaseSiteSubdomain(id);
+    },
     async addDomain(kind, id, input) {
       await requireFeature('custom-domains');
       return client.addDomain(kind, id, input);
@@ -332,6 +336,10 @@ export function hyperclayAdapter(client) {
     },
     claimSubdomain(id, subdomain) {
       return client.claimSubdomain(id, subdomain);
+    },
+    async releaseSubdomain(id) {
+      await requireFeature('release-subdomain');
+      return client.releaseSubdomain(id);
     },
   };
 }

@@ -33,6 +33,7 @@ Usage:
   claycli version <document> <version-id> [--select <css>] [--range <start:length>]
   claycli restore <document> <version-id> --if-match <etag>
   claycli subdomain (<document> | --site <site>) <name> [--account <name>]
+  claycli subdomain remove (<document> | --site <site>) [--account <name>]
   claycli sites [<site>] [--account <name>] [--cursor <id>]
   claycli files <path> [--account <name>] [--cursor <id>]
   claycli domain add (<document> | --site <site>) <domain> [--also-www]
@@ -252,7 +253,7 @@ const COMMAND_USAGE = {
   versions: 'Usage: claycli versions <document> [--before <id>]',
   version: 'Usage: claycli version <document> <version-id> [--select <css>] [--range <start:length>]',
   restore: 'Usage: claycli restore <document> <version-id> --if-match <etag>',
-  subdomain: 'Usage: claycli subdomain (<document> | --site <site>) <name> [--account <name>]',
+  subdomain: 'Usage: claycli subdomain (<document> | --site <site>) <name> [--account <name>]\n       claycli subdomain remove (<document> | --site <site>) [--account <name>]',
   sites: 'Usage: claycli sites [<site>] [--account <name>] [--cursor <id>]',
   files: 'Usage: claycli files <path> [--account <name>] [--cursor <id>]',
   domain: 'Usage: claycli domain (add (<document> | --site <site>) <domain> [--also-www] | status (<document> | --site <site>))',
@@ -597,6 +598,13 @@ async function restoreCommand(argv, context) {
 async function subdomainCommand(argv, context) {
   const usage = COMMAND_USAGE.subdomain;
   const { flags, positionals } = parseCommandArgv(argv, usage);
+  if (positionals[0] === 'remove') {
+    const { input, words } = nodeInput(positionals.slice(1), flags, usage, 0);
+    if (words.length !== 0) throw usageFailure(usage);
+    const actions = await buildForDocument(context, flags);
+    printResult(await actions.release_subdomain(input), flags, context);
+    return 0;
+  }
   const { input, words } = nodeInput(positionals, flags, usage, 1);
   const actions = await buildForDocument(context, flags);
   input.subdomain = words[0];

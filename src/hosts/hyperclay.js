@@ -297,6 +297,12 @@ export function hyperclayClient({
         (answer) => typeof answer?.subdomain === 'string');
     },
 
+    async releaseSubdomain(id) {
+      const answer = await request(`/documents/${encodeURIComponent(id)}/subdomain`, { method: 'DELETE', noEtag: true });
+      if (answer?.subdomain !== null || typeof answer?.changed !== 'boolean') throw lostOutcome();
+      return answer;
+    },
+
     features,
     whoami,
 
@@ -320,6 +326,12 @@ export function hyperclayClient({
     claimSiteSubdomain(id, subdomain) {
       return etagFreeWrite(`/sites/${encodeURIComponent(id)}/subdomain`, { subdomain },
         (answer) => typeof answer?.subdomain === 'string');
+    },
+
+    async releaseSiteSubdomain(id) {
+      const answer = await request(`/sites/${encodeURIComponent(id)}/subdomain`, { method: 'DELETE', noEtag: true });
+      if (answer?.subdomain !== null || typeof answer?.changed !== 'boolean') throw lostOutcome();
+      return answer;
     },
 
     listFiles({ account, path, cursor } = {}) {

@@ -599,6 +599,49 @@ test('claimSiteSubdomain posts to the site route with no If-Match and treats an 
   });
 });
 
+test('releaseSubdomain and releaseSiteSubdomain send DELETE with no If-Match and gate on release-subdomain', async () => {
+  await withServer(async (server) => {
+    server.answer(200, {
+      subdomain: null,
+      previousSubdomain: 'my-tool',
+      url: 'https://acct_1.hyperclay.com/index.html',
+      changed: true,
+      warnings: [],
+    });
+    const docReleased = await client(server).releaseSubdomain('doc_1');
+    assert.equal(docReleased.subdomain, null);
+    assert.equal(docReleased.previousSubdomain, 'my-tool');
+    let seen = server.state.requests.at(-1);
+    assert.equal(seen.method, 'DELETE');
+    assert.equal(new URL(seen.url, 'http://localhost').pathname, '/_/agent/v1/documents/doc_1/subdomain');
+    assert.equal(seen.headers['if-match'], undefined);
+
+    server.answer(200, {
+      subdomain: null,
+      previousSubdomain: 'maya',
+      url: 'https://acct_1.hyperclay.com/demos/maya/',
+      changed: true,
+      warnings: [],
+    });
+    const siteReleased = await client(server).releaseSiteSubdomain('42');
+    assert.equal(siteReleased.subdomain, null);
+    assert.equal(siteReleased.previousSubdomain, 'maya');
+    seen = server.state.requests.at(-1);
+    assert.equal(seen.method, 'DELETE');
+    assert.equal(new URL(seen.url, 'http://localhost').pathname, '/_/agent/v1/sites/42/subdomain');
+    assert.equal(seen.headers['if-match'], undefined);
+
+    server.answer(200, { changed: true });
+    await assert.rejects(client(server).releaseSubdomain('doc_1'), (error) => error.code === 'outcome-unknown');
+    server.answer(200, { subdomain: null });
+    await assert.rejects(client(server).releaseSiteSubdomain('42'), (error) => error.code === 'outcome-unknown');
+
+    const olderAdapter = hyperclayAdapter(client(server));
+    await assert.rejects(olderAdapter.releaseSubdomain('doc_1'), (error) => error.code === 'not-supported');
+    await assert.rejects(olderAdapter.releaseSiteSubdomain('42'), (error) => error.code === 'not-supported');
+  });
+});
+
 test('features asks whoami once per client and answers an empty list when the server sends none', async () => {
   await withServer(async (server) => {
     server.answer(200, { account: { id: 'acct_1' } });

@@ -90,6 +90,16 @@ async function startServer() {
       });
     }
 
+    if (request.method === 'DELETE' && tail.length === 3 && tail[0] === 'documents' && tail[2] === 'subdomain') {
+      return json(response, 200, {
+        subdomain: null,
+        previousSubdomain: 'my-tool',
+        url: `https://acct_1.hyperclay.com/doc-${tail[1]}.html`,
+        changed: true,
+        warnings: [],
+      });
+    }
+
     if (request.method === 'GET' && tail.length === 1 && tail[0] === 'whoami') {
       return json(response, 200, {
         person: { username: 'acct_1' },
@@ -102,7 +112,7 @@ async function startServer() {
           ...(state.canSendNewsletters === undefined ? {} : { canSendNewsletters: state.canSendNewsletters }),
           ...(state.canTrashFiles === undefined ? {} : { canTrashFiles: state.canTrashFiles }),
         },
-        features: ['sites', 'site-data', 'folder-subdomain', 'custom-domains', 'files', 'file-writes', 'share-links', 'public-comments', 'newsletters', 'site-analytics', 'trash'],
+        features: ['sites', 'site-data', 'folder-subdomain', 'release-subdomain', 'custom-domains', 'files', 'file-writes', 'share-links', 'public-comments', 'newsletters', 'site-analytics', 'trash'],
       });
     }
 
@@ -176,6 +186,16 @@ async function startServer() {
       return json(response, 200, {
         subdomain: parsed.subdomain,
         url: `https://${parsed.subdomain}.hyperclay.com`,
+        changed: true,
+        warnings: [],
+      });
+    }
+
+    if (request.method === 'DELETE' && tail.length === 3 && tail[0] === 'sites' && tail[2] === 'subdomain') {
+      return json(response, 200, {
+        subdomain: null,
+        previousSubdomain: 'maya',
+        url: 'https://acct_1.hyperclay.com/demos/maya/',
         changed: true,
         warnings: [],
       });
@@ -543,7 +563,7 @@ test('mcp starts without a key and answers each call with the login hint', async
     try {
       await client.connect(transport);
       const { tools } = await client.listTools();
-      assert.equal(tools.length, 39);
+      assert.equal(tools.length, 40);
 
       const read = await client.callTool({ name: 'read_document', arguments: { document: 'hyperclay:1' } });
       assert.equal(read.isError, true);
@@ -623,6 +643,43 @@ test('subdomain --site with a local folder exits 1 and sends no POST', async () 
     assert.equal(result.code, 1);
     assert.equal(JSON.parse(result.stderr).error.code, 'invalid-argument');
     assert.equal(state.requests.filter((entry) => entry.method === 'POST').length, 0);
+  });
+});
+
+test('subdomain remove releases a document subdomain and a site folder subdomain in either word order', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const docRemoved = await runCli(['subdomain', 'remove', 'hyperclay:123', '--json'], { env: envFor(home, base) });
+    assert.equal(docRemoved.code, 0, docRemoved.stderr);
+    const docDelete = state.requests.filter((entry) => entry.method === 'DELETE').at(-1);
+    assert.equal(new URL(docDelete.url, 'http://localhost').pathname, '/_/agent/v1/documents/123/subdomain');
+    assert.deepEqual(JSON.parse(docRemoved.stdout), {
+      ref: 'hyperclay:123',
+      host: 'hyperclay',
+      subdomain: null,
+      previousSubdomain: 'my-tool',
+      url: 'https://acct_1.hyperclay.com/doc-123.html',
+      changed: true,
+      warnings: [],
+    });
+
+    const siteRemovedFirst = await runCli(['subdomain', 'remove', '--site', 'demos/maya', '--json'], { env: envFor(home, base) });
+    assert.equal(siteRemovedFirst.code, 0, siteRemovedFirst.stderr);
+    const siteDeleteFirst = state.requests.filter((entry) => entry.method === 'DELETE').at(-1);
+    assert.equal(new URL(siteDeleteFirst.url, 'http://localhost').pathname, '/_/agent/v1/sites/42/subdomain');
+    assert.equal(JSON.parse(siteRemovedFirst.stdout).previousSubdomain, 'maya');
+
+    const siteRemovedFlagFirst = await runCli(['subdomain', '--site', 'demos/maya', 'remove', '--json'], { env: envFor(home, base) });
+    assert.equal(siteRemovedFlagFirst.code, 0, siteRemovedFlagFirst.stderr);
+    const siteDeleteSecond = state.requests.filter((entry) => entry.method === 'DELETE').at(-1);
+    assert.equal(new URL(siteDeleteSecond.url, 'http://localhost').pathname, '/_/agent/v1/sites/42/subdomain');
+    assert.equal(state.requests.filter((entry) => entry.method === 'POST').length, 0);
+
+    const missingTarget = await runCli(['subdomain', 'remove'], { env: envFor(home, base) });
+    assert.equal(missingTarget.code, 1);
+    assert.match(missingTarget.stderr, /claycli subdomain remove/);
+
+    const extraWord = await runCli(['subdomain', 'remove', '--site', 'demos/maya', 'extra'], { env: envFor(home, base) });
+    assert.equal(extraWord.code, 1);
   });
 });
 

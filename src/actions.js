@@ -406,10 +406,33 @@ export function createActions({ adapters, resolve, session = createSession(), re
     async claim_subdomain(input = {}) {
       refuseReadOnly();
       const { host, adapter, id, ref, kind } = await nodeFor(input);
+      if (kind === 'documents' && !adapter.claimSubdomain) {
+        throw new ClayError('host-unavailable', 'Subdomains live on hyperclay.com only.');
+      }
       const result = kind === 'sites'
         ? await adapter.claimSiteSubdomain(id, input.subdomain)
         : await adapter.claimSubdomain(id, input.subdomain);
       return { ref, host, subdomain: result.subdomain, url: result.url, changed: result.changed, warnings: result.warnings ?? [] };
+    },
+
+    async release_subdomain(input = {}) {
+      refuseReadOnly();
+      const { host, adapter, id, ref, kind } = await nodeFor(input);
+      if (kind === 'documents' && !adapter.releaseSubdomain) {
+        throw new ClayError('host-unavailable', 'Subdomains live on hyperclay.com only.');
+      }
+      const result = kind === 'sites'
+        ? await adapter.releaseSiteSubdomain(id)
+        : await adapter.releaseSubdomain(id);
+      return {
+        ref,
+        host,
+        subdomain: null,
+        previousSubdomain: result.previousSubdomain ?? null,
+        url: result.url,
+        changed: result.changed,
+        warnings: result.warnings ?? [],
+      };
     },
 
     async list_sites(input = {}) {

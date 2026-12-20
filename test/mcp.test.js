@@ -96,6 +96,11 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
       state.subdomain = subdomain;
       return { subdomain, url: `https://${subdomain}.hyperclay.com`, changed: true, warnings: [] };
     },
+    async releaseSubdomain(id) {
+      const previousSubdomain = state.subdomain ?? 'my-tool';
+      state.subdomain = null;
+      return { subdomain: null, previousSubdomain, url: `https://acct_1.hyperclay.com/${id}.html`, changed: true, warnings: [] };
+    },
     async locateSite({ site }) {
       if (site !== 'demos/maya') throw new ClayError('not-found', 'No site folder there that this key can reach.');
       return { id: '42', ref: 'hyperclay:42' };
@@ -103,6 +108,11 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
     async claimSiteSubdomain(id, subdomain) {
       state.siteSubdomain = { id, subdomain };
       return { subdomain, url: `https://${subdomain}.hyperclay.com`, changed: true, warnings: [] };
+    },
+    async releaseSiteSubdomain(id) {
+      const previousSubdomain = state.siteSubdomain?.subdomain ?? 'maya';
+      state.siteSubdomain = { id, subdomain: null };
+      return { subdomain: null, previousSubdomain, url: 'https://acct_1.hyperclay.com/demos/maya/', changed: true, warnings: [] };
     },
     async listSites() {
       return { sites: [{ id: '42', ref: 'hyperclay:42', path: 'demos/maya' }], nextCursor: null };
@@ -195,6 +205,7 @@ const ANNOTATIONS = {
   create_document: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   restore_version: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   claim_subdomain: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  release_subdomain: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   list_sites: { readOnlyHint: true, openWorldHint: false },
   list_files: { readOnlyHint: true, openWorldHint: false },
   trash_file: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
@@ -223,13 +234,13 @@ const ANNOTATIONS = {
   publish_site: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
 };
 
-test('the server lists thirty-nine tools with their annotations', async () => {
+test('the server lists forty tools with their annotations', async () => {
   const { actions } = actionsFor();
   const session = await connect({ actions });
   try {
     const { tools } = await session.client.listTools();
 
-    assert.equal(tools.length, 39);
+    assert.equal(tools.length, 40);
     assert.deepEqual(tools.map((tool) => tool.name).sort(), Object.keys(ANNOTATIONS).sort());
     for (const tool of tools) {
       assert.deepEqual(tool.annotations, ANNOTATIONS[tool.name], tool.name);
@@ -258,6 +269,7 @@ test('read-only registers exactly the sixteen read tools', async () => {
     const { tools } = await session.client.listTools();
     assert.deepEqual(tools.map((tool) => tool.name).sort(), [...READ_TOOLS].sort());
     assert.ok(!tools.some((tool) => tool.name === 'claim_subdomain'));
+    assert.ok(!tools.some((tool) => tool.name === 'release_subdomain'));
     assert.ok(!tools.some((tool) => tool.name === 'share_status'));
     assert.ok(!tools.some((tool) => tool.name === 'create_share_link'));
   } finally {
@@ -299,6 +311,20 @@ test('claim_subdomain claims a site folder through the MCP client', async () => 
     assert.equal(claimed.isError, undefined);
     assert.equal(claimed.structuredContent.ref, 'hyperclay:42');
     assert.equal(claimed.structuredContent.subdomain, 'maya');
+  } finally {
+    await session.close();
+  }
+});
+
+test('release_subdomain removes a subdomain through the MCP client', async () => {
+  const { actions } = actionsFor();
+  const session = await connect({ actions });
+  try {
+    const released = await session.client.callTool({ name: 'release_subdomain', arguments: { site: 'demos/maya' } });
+    assert.equal(released.isError, undefined);
+    assert.equal(released.structuredContent.ref, 'hyperclay:42');
+    assert.equal(released.structuredContent.subdomain, null);
+    assert.equal(released.structuredContent.previousSubdomain, 'maya');
   } finally {
     await session.close();
   }

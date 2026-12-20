@@ -51,8 +51,10 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
     version: 0,
     restore: 0,
     claimSubdomain: 0,
+    releaseSubdomain: 0,
     locateSite: 0,
     claimSiteSubdomain: 0,
+    releaseSiteSubdomain: 0,
     listSites: 0,
     listFiles: 0,
     addDomain: 0,
@@ -164,6 +166,12 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
       state.subdomain = subdomain;
       return { subdomain, url: `https://${subdomain}.hyperclay.com`, changed: true, warnings: [{ code: 'dns-pending' }] };
     },
+    async releaseSubdomain(id) {
+      calls.releaseSubdomain += 1;
+      const previousSubdomain = state.subdomain ?? 'my-tool';
+      state.subdomain = null;
+      return { subdomain: null, previousSubdomain, url: `https://acct_1.hyperclay.com/${id}.html`, changed: true, warnings: [] };
+    },
     async locateSite({ site }) {
       calls.locateSite += 1;
       if (site !== 'demos/maya') throw new ClayError('not-found', 'No site folder there that this key can reach.');
@@ -173,6 +181,12 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
       calls.claimSiteSubdomain += 1;
       state.siteSubdomain = { id, subdomain };
       return { subdomain, url: `https://${subdomain}.hyperclay.com`, changed: true, warnings: [] };
+    },
+    async releaseSiteSubdomain(id) {
+      calls.releaseSiteSubdomain += 1;
+      const previousSubdomain = state.siteSubdomain?.subdomain ?? 'maya';
+      state.siteSubdomain = { id, subdomain: null };
+      return { subdomain: null, previousSubdomain, url: 'https://acct_1.hyperclay.com/demos/maya/', changed: true, warnings: [] };
     },
     async listSites() {
       calls.listSites += 1;
@@ -481,6 +495,8 @@ test('read-only mode refuses every write and calls nothing', async () => {
     () => actions.restore_version({ document, version: 'v1' }),
     () => actions.claim_subdomain({ document, subdomain: 'my-tool' }),
     () => actions.claim_subdomain({ site: 'demos/maya', subdomain: 'x' }),
+    () => actions.release_subdomain({ document }),
+    () => actions.release_subdomain({ site: 'demos/maya' }),
     () => actions.add_domain({ site: 'demos/maya', domain: 'a.example' }),
     () => actions.share_status({ document: 'hyperclay:1' }),
     () => actions.create_share_link({ document: 'hyperclay:1', mode: 'view' }),
@@ -921,8 +937,47 @@ test('claim_subdomain and add_domain need exactly one of document and site', asy
   for (const input of [{ subdomain: 'x' }, { document: 'hyperclay:1', site: 'demos/maya', subdomain: 'x' }]) {
     await assert.rejects(actions.claim_subdomain(input), (error) => error.code === 'invalid-argument');
   }
+  for (const input of [{}, { document: 'hyperclay:1', site: 'demos/maya' }]) {
+    await assert.rejects(actions.release_subdomain(input), (error) => error.code === 'invalid-argument');
+  }
   await assert.rejects(actions.add_domain({ domain: 'a.example' }), (error) => error.code === 'invalid-argument');
-  assert.equal(fake.calls.claimSiteSubdomain + fake.calls.claimSubdomain + fake.calls.addDomain, 0);
+  assert.equal(fake.calls.claimSiteSubdomain + fake.calls.claimSubdomain + fake.calls.releaseSiteSubdomain + fake.calls.releaseSubdomain + fake.calls.addDomain, 0);
+});
+
+test('release_subdomain releases a document and a site folder, and refuses local hosts with host-unavailable', async () => {
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake);
+
+  const docResult = await actions.release_subdomain({ document: 'hyperclay:1' });
+  assert.deepEqual(docResult, {
+    ref: 'hyperclay:1',
+    host: 'hyperclay',
+    subdomain: null,
+    previousSubdomain: 'my-tool',
+    url: 'https://acct_1.hyperclay.com/1.html',
+    changed: true,
+    warnings: [],
+  });
+  assert.equal(fake.calls.releaseSubdomain, 1);
+
+  const siteResult = await actions.release_subdomain({ site: 'demos/maya' });
+  assert.deepEqual(siteResult, {
+    ref: 'hyperclay:42',
+    host: 'hyperclay',
+    subdomain: null,
+    previousSubdomain: 'maya',
+    url: 'https://acct_1.hyperclay.com/demos/maya/',
+    changed: true,
+    warnings: [],
+  });
+  assert.equal(fake.calls.releaseSiteSubdomain, 1);
+
+  const localActions = createActions({
+    adapters: { htmlclay: { async locate(target) { return { id: 'p_1', ref: target.ref ?? '/tmp/a.html' }; } } },
+    resolve: async () => ({ host: 'htmlclay', id: 'p_1', ref: '/tmp/a.html' }),
+  });
+  await assert.rejects(localActions.release_subdomain({ document: '/tmp/a.html' }), (error) => error.code === 'host-unavailable');
+  await assert.rejects(localActions.claim_subdomain({ document: '/tmp/a.html', subdomain: 'a' }), (error) => error.code === 'host-unavailable');
 });
 
 test('add_domain adds a domain to a site folder and to a document', async () => {
