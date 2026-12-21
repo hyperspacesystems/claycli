@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.14.0] - 2026-12-20
+
+### Added
+- Remove the `<name>.hyperclay.com` subdomain from an HTML file or a site folder with `claycli subdomain remove (<document> | --site <site>) [--account <name>]` and the `release_subdomain` MCP tool, so the address stops opening it and the name is free again. On a site folder, removing the subdomain also removes the automatic redirect line from `_redirects`. Local hosts refuse subdomain removal with `host-unavailable`.
+
+### Changed
+- Domain actions (`claim_subdomain`, `release_subdomain`, `add_domain`, `domain_status`, and `claycli publish --subdomain`) now require an agent key with "Can manage domains", or a "Full access" agent key (which covers every permission, including ones added later). Browser sign-ins do not get "Can manage domains", "Can send newsletters", or "Can move files to Trash".
+- `claycli publish --subdomain` and `claycli publish --prune` check permissions up front before uploading anything.
+- `claycli status` prints `Can manage domains: yes` or `no` when the key reports it.
+
 ## [0.13.0] - Unreleased
 
 ### Added
