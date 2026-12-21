@@ -746,6 +746,7 @@ export function createActions({ adapters, resolve, session = createSession(), re
         throw new ClayError('invalid-argument', `pruneMax is a whole number from 1 to ${PRUNE_LIMIT}.`);
       }
       if (prune) await adapter.requireTrash();
+      if (input.subdomain) await adapter.requireDomains();
       const root = path.resolve(cwd, String(input.folder ?? ''));
       const { files, skipped } = await walkFolder(root);
       const { local, refused: refusedLocally } = await readLocal(files, to);

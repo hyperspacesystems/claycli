@@ -83,6 +83,7 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
     analyticsFunnel: 0,
     trashFile: 0,
     requireTrash: 0,
+    requireDomains: 0,
     listTrash: 0,
     restoreFromTrash: 0,
   };
@@ -341,6 +342,10 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
     async requireTrash() {
       calls.requireTrash += 1;
       if (state.trashRefused) throw state.trashRefused;
+    },
+    async requireDomains() {
+      calls.requireDomains += 1;
+      if (state.domainsRefused) throw state.domainsRefused;
     },
     async trashFile(filePath, options = {}) {
       calls.trashFile += 1;
@@ -1210,6 +1215,25 @@ test('publish_site with prune is refused before anything is sent when the sign-i
   const plain = await actions.publish_site({ folder: '.', to: 'demos/maya' });
   assert.equal(plain.dryRun, false);
   assert.equal(fake.calls.requireTrash, 2);
+});
+
+test('publish_site with subdomain is refused before anything is sent when the sign-in cannot manage domains', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'clay-actions-domains-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.writeFile(path.join(root, 'index.html'), '<html></html>');
+  const fake = fakeAdapter();
+  fake.state.domainsRefused = new ClayError('domains-not-allowed', 'This sign-in cannot manage domains, so the subdomain cannot be claimed.');
+  const actions = actionsFor(fake, { cwd: root });
+
+  for (const dryRun of [true, false]) {
+    await assert.rejects(actions.publish_site({ folder: '.', to: 'demos/maya', subdomain: 'maya', dryRun }), { code: 'domains-not-allowed' });
+  }
+  assert.equal(fake.calls.putFile, 0);
+  assert.equal(fake.calls.claimSiteSubdomain, 0);
+
+  const plain = await actions.publish_site({ folder: '.', to: 'demos/maya' });
+  assert.equal(plain.dryRun, false);
+  assert.equal(fake.calls.requireDomains, 2);
 });
 
 test('publish_site with prune shows what it would move in a dry run, then moves remote-only files with their etags after the upload', async (t) => {

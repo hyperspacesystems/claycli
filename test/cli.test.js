@@ -30,6 +30,8 @@ async function startServer() {
     sitePagesFailed: [],
     canSendNewsletters: undefined,
     canTrashFiles: undefined,
+    canManageDomains: undefined,
+    access: 'read-write',
     remoteFiles: [],
     trashError: null,
   };
@@ -106,11 +108,12 @@ async function startServer() {
         key: {
           name: 'Agent',
           prefix: 'hcak',
-          access: 'read-write',
+          access: state.access,
           scope: { kind: 'all' },
           expiresAt: null,
           ...(state.canSendNewsletters === undefined ? {} : { canSendNewsletters: state.canSendNewsletters }),
           ...(state.canTrashFiles === undefined ? {} : { canTrashFiles: state.canTrashFiles }),
+          ...(state.canManageDomains === undefined ? {} : { canManageDomains: state.canManageDomains }),
         },
         features: ['sites', 'site-data', 'folder-subdomain', 'release-subdomain', 'custom-domains', 'files', 'file-writes', 'share-links', 'public-comments', 'newsletters', 'site-analytics', 'trash'],
       });
@@ -1173,12 +1176,14 @@ test('status with a browser sign-in reads its access, scope and expiry from whoa
   });
 });
 
-test('status prints whether the key can send newsletters and move files to the Trash', async () => {
+test('status prints whether the key can manage domains, send newsletters, and move files to the Trash', async () => {
   await withServer(async ({ base, home, state }) => {
+    state.canManageDomains = true;
     state.canSendNewsletters = true;
     state.canTrashFiles = false;
     const result = await runCli(['status'], { env: envFor(home, base) });
     assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /^Can manage domains: yes$/m);
     assert.match(result.stdout, /^Can send newsletters: yes$/m);
     assert.match(result.stdout, /^Can move files to Trash: no$/m);
   });
@@ -1392,6 +1397,61 @@ test('publish --prune with a key that cannot move files to the Trash is refused 
       assert.notEqual(result.code, 0);
       assert.match(result.stdout + result.stderr, /trash-not-allowed/);
       assert.deepEqual(state.requests.filter((entry) => entry.method === 'PUT' || entry.method === 'DELETE'), []);
+    } finally {
+      await fs.rm(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+test('publish --prune with a Full access key runs without needing canTrashFiles set separately', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const env = envFor(home, base);
+    state.access = 'full';
+    state.canTrashFiles = false;
+    state.remoteFiles = [
+      { id: 1, path: 'demos/maya/index.html', kind: 'document', etag: 'P1' },
+      { id: 2, path: 'demos/maya/site.json', kind: 'file', etag: 'S1' },
+      { id: 3, path: 'demos/maya/old.html', kind: 'document', etag: 'P2' },
+    ];
+    const folder = await tempFolder({ 'index.html': HTML });
+    try {
+      const result = await runCli(['publish', folder, 'demos/maya', '--prune', '--json'], { env });
+      assert.equal(result.code, 0, result.stderr);
+      assert.deepEqual(JSON.parse(result.stdout).trashed, ['old.html']);
+    } finally {
+      await fs.rm(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+test('publish --subdomain with a key that cannot manage domains is refused before anything is sent', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const env = envFor(home, base);
+    state.canManageDomains = false;
+    const folder = await tempFolder({ 'index.html': HTML });
+    try {
+      const result = await runCli(['publish', folder, 'demos/maya', '--subdomain', 'maya', '--json'], { env });
+      assert.notEqual(result.code, 0);
+      assert.match(result.stdout + result.stderr, /domains-not-allowed/);
+      assert.deepEqual(state.requests.filter((entry) => entry.method === 'PUT' || entry.method === 'POST'), []);
+    } finally {
+      await fs.rm(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+test('publish --subdomain with a Full access key runs without needing canManageDomains set separately', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const env = envFor(home, base);
+    state.access = 'full';
+    state.canManageDomains = false;
+    const folder = await tempFolder({ 'index.html': HTML });
+    try {
+      const result = await runCli(['publish', folder, 'demos/maya', '--subdomain', 'maya', '--json'], { env });
+      assert.equal(result.code, 0, result.stderr);
+      const parsed = JSON.parse(result.stdout);
+      assert.equal(parsed.subdomain.claimed, true);
+      assert.equal(parsed.subdomain.subdomain, 'maya');
     } finally {
       await fs.rm(folder, { recursive: true, force: true });
     }

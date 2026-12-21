@@ -238,6 +238,7 @@ async function status(argv, { stdout, env }) {
   if (browser) stdout.write(`Browser sign-in: "${k.name}" (${k.access}, ${scopeLabel(k.scope)})\n`);
   else stdout.write(`Key: "${k.name}" (${k.prefix}\u2026, ${k.access}, ${scopeLabel(k.scope)})\n`);
   stdout.write(`Expires: ${expiresLabel(k.expiresAt)}\n`);
+  if (typeof k.canManageDomains === 'boolean') stdout.write(`Can manage domains: ${k.canManageDomains ? 'yes' : 'no'}\n`);
   if (typeof k.canSendNewsletters === 'boolean') stdout.write(`Can send newsletters: ${k.canSendNewsletters ? 'yes' : 'no'}\n`);
   if (typeof k.canTrashFiles === 'boolean') stdout.write(`Can move files to Trash: ${k.canTrashFiles ? 'yes' : 'no'}\n`);
   return 0;

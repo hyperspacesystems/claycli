@@ -134,7 +134,7 @@ function failedSend(name, error) {
 
 function notAllowed(name) {
   return new ClayError('access-denied', `Your browser sign-in cannot use ${name}.`, {
-    hint: 'Sending newsletters needs an agent key. Other changes need edit access: connect again in the browser and choose edit access, or sign in with an agent key that has it (claycli login).',
+    hint: 'Managing domains, sending newsletters, and moving files to the Trash need an agent key with the matching permission or Full access. Other changes need edit access: connect again in the browser and choose edit access, or sign in with an agent key that has it (claycli login).',
   });
 }
 

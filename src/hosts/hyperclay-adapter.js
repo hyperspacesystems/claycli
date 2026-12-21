@@ -159,9 +159,20 @@ export function hyperclayAdapter(client) {
     async requireTrash() {
       await requireFeature('trash');
       const info = await client.whoami();
-      if (info?.key?.canTrashFiles !== true) {
+      if (info?.key?.access !== 'full' && info?.key?.canTrashFiles !== true) {
         throw new ClayError('trash-not-allowed', 'This sign-in cannot move files to the Trash, so nothing can be pruned.', {
-          hint: 'Make an agent key with "Can move files to Trash" in the dashboard under Agent keys, run `claycli login` and paste it, or publish without --prune.',
+          hint: 'Make an agent key with "Can move files to Trash" or Full access in the dashboard under Agent keys, run `claycli login` and paste it, or publish without --prune.',
+        });
+      }
+    },
+    // A subdomain is claimed only after every upload landed, so a sign-in that cannot manage
+    // domains is refused before anything is sent, not after every page has gone up.
+    async requireDomains() {
+      await requireFeature('folder-subdomain');
+      const info = await client.whoami();
+      if (info?.key?.access !== 'full' && info?.key?.canManageDomains === false) {
+        throw new ClayError('domains-not-allowed', 'This sign-in cannot manage domains, so the subdomain cannot be claimed.', {
+          hint: 'Make an agent key with "Can manage domains" or Full access in the dashboard under Agent keys, run `claycli login` and paste it, or publish without --subdomain.',
         });
       }
     },
