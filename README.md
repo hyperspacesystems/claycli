@@ -154,7 +154,7 @@ Preview a site publish before sending anything, then run it again without `--dry
 npx -y @panphora/claycli publish ./maya demos/maya --subdomain maya --dry-run
 ```
 
-New HTML files from `claycli create`, `claycli publish`, `create_document`, and `publish_site` start private, so only people with access can open them. Pass `--public` (`visibility: "public"` in MCP) to make a new page open to anyone; an older server that does not recognize the setting refuses `--public` instead of ignoring it. Replacing an existing page never changes who can open it, so make an existing private page public under Share on hyperclay.com. `create` returns `visibility`, and `publish` returns `privatePages` with the paths of pages in that publish that only people with access can open.
+New HTML files from `claycli create`, `claycli publish`, `create_document`, and `publish_site` start private, so only people with access can open them. Pass `--public` (`visibility: "public"` in MCP) to make a new page open to anyone. An older server that does not recognize the setting would make every new page public, so creating a page there is refused. Replacing an existing page never changes who can open it, so make an existing private page public under Share on hyperclay.com. `create` returns `visibility`, and `publish` returns `privatePages` with the paths of pages in that publish that only people with access can open.
 
 ```bash
 npx -y @panphora/claycli publish ./maya demos/maya --public
