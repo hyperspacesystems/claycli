@@ -60,7 +60,7 @@ function fakeAgentApi() {
     const tail = target.pathname.split('/').filter(Boolean).slice(3);
 
     if (target.pathname === '/_/agent/v1/whoami') {
-      return json(200, { person: { username: 'david' }, key: {}, features: ['files', 'file-writes'] });
+      return json(200, { person: { username: 'david' }, key: {}, features: ['files', 'file-writes', 'visibility'] });
     }
 
     if (options.method === 'GET' && tail.length === 1 && tail[0] === 'documents') {

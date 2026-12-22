@@ -152,7 +152,8 @@ export function hyperclayAdapter(client) {
     listFiles,
     async putFile(filePath, bytes, options) {
       await requireFeature('file-writes');
-      if (options?.visibility !== undefined) await requireFeature('visibility');
+      // A server without it makes every new page public, and the tools promise private.
+      if (options?.visibility !== undefined || (options?.create && /\.html$/i.test(filePath))) await requireFeature('visibility');
       return client.putFile(filePath, bytes, options);
     },
     // A prune moves files only after every upload landed, so a sign-in that cannot move files to

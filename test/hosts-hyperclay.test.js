@@ -819,6 +819,16 @@ test('restoreFromTrash posts to the id with no If-Match and reads restored: true
   });
 });
 
+test('a new page is refused by a server that would make it public without saying so', async () => {
+  await withServer(async (server) => {
+    const adapter = hyperclayAdapter(client(server));
+    const sent = () => server.state.requests.filter((request) => request.method === 'PUT').length;
+    server.state.features = ['files', 'file-writes'];
+    await assert.rejects(adapter.putFile('notes/plan.html', Buffer.from('<p>private</p>'), { create: true }), (error) => error.code === 'not-supported');
+    assert.equal(sent(), 0);
+  });
+});
+
 test('the adapter says not-supported before moving anything when the server has no trash feature', async () => {
   await withServer(async (server) => {
     const adapter = hyperclayAdapter(client(server));

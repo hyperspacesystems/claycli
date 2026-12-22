@@ -179,7 +179,7 @@ test('sends files, then pages, then site.json, then claims the address', async (
 });
 
 test('sends the visibility with new pages only, and names every page that is private afterwards', async (t) => {
-  const root = await folder(t, { 'index.html': '<html></html>', 'new.html': '<html>new</html>', 'style.css': 'p{}' });
+  const root = await folder(t, { 'index.html': '<html></html>', 'new.html': '<html>new</html>', 'slow.html': '<html>slow</html>', 'style.css': 'p{}' });
   const { files } = await walkFolder(root);
   const { local } = await readLocal(files, 'demos/maya');
   const plan = planPublish({ local, remote: [{ path: 'demos/maya/index.html', kind: 'document', etag: 'PAGE1' }], to: 'demos/maya' });
@@ -190,6 +190,8 @@ test('sends the visibility with new pages only, and names every page that is pri
     sent[filePath] = options.visibility;
     const answer = await put(filePath, bytes, options);
     if (!filePath.endsWith('.html')) return answer;
+    // Asked to be public, and private only until the server has finished checking it.
+    if (filePath === 'demos/maya/slow.html') return { ...answer, visibility: 'private', checking: true };
     return { ...answer, visibility: options.create ? options.visibility : 'private' };
   };
 
@@ -199,6 +201,7 @@ test('sends the visibility with new pages only, and names every page that is pri
     'demos/maya/style.css': undefined,
     'demos/maya/index.html': undefined,
     'demos/maya/new.html': 'public',
+    'demos/maya/slow.html': 'public',
     'demos/maya/site.json': undefined,
   });
   assert.deepEqual(result.privatePages, ['index.html']);
