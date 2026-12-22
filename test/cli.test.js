@@ -115,7 +115,7 @@ async function startServer() {
           ...(state.canTrashFiles === undefined ? {} : { canTrashFiles: state.canTrashFiles }),
           ...(state.canManageDomains === undefined ? {} : { canManageDomains: state.canManageDomains }),
         },
-        features: ['sites', 'site-data', 'folder-subdomain', 'release-subdomain', 'custom-domains', 'files', 'file-writes', 'share-links', 'public-comments', 'newsletters', 'site-analytics', 'trash'],
+        features: ['sites', 'site-data', 'folder-subdomain', 'release-subdomain', 'custom-domains', 'files', 'file-writes', 'share-links', 'public-comments', 'newsletters', 'site-analytics', 'trash', 'visibility'],
       });
     }
 
@@ -1321,6 +1321,35 @@ test('publish sends two PUTs in order and exits 0', async () => {
       const puts = state.requests.filter((entry) => entry.method === 'PUT');
       const paths = puts.map((entry) => new URL(entry.url, 'http://localhost').searchParams.get('path'));
       assert.deepEqual(paths, ['demos/maya/index.html', 'demos/maya/site.json']);
+    } finally {
+      await fs.rm(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+test('create --public and publish --public ask for public pages, and nothing asks without the flag', async () => {
+  await withServer(async ({ base, state, home }) => {
+    const folder = await tempFolder({ 'index.html': HTML });
+    const asked = () => state.requests.filter((entry) => entry.method === 'PUT').splice(0)
+      .map((entry) => new URL(entry.url, 'http://localhost').searchParams)
+      .map((query) => [query.get('path'), query.get('visibility')]);
+    try {
+      const env = envFor(home, base);
+      const file = path.join(folder, 'index.html');
+      for (const args of [
+        ['create', 'notes/a.html', '--file', file],
+        ['create', 'notes/b.html', '--file', file, '--public'],
+        ['publish', folder, 'demos/maya', '--public'],
+      ]) {
+        const result = await runCli([...args, '--json'], { env });
+        assert.equal(result.code, 0, result.stderr);
+      }
+      assert.deepEqual(asked(), [
+        ['notes/a.html', null],
+        ['notes/b.html', 'public'],
+        ['demos/maya/index.html', 'public'],
+        ['demos/maya/site.json', null],
+      ]);
     } finally {
       await fs.rm(folder, { recursive: true, force: true });
     }

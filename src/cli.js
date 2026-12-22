@@ -28,7 +28,7 @@ Usage:
   claycli data --site <site> [--write <json|-> --if-match <etag> [--replace-all]] [--account <name>]
   claycli edit <document> (--find <text> --replace <text> [--occurrence <n>] | --edits <file.json>) --if-match <etag>
   claycli save <document> --file <path|-> --if-match <etag>
-  claycli create <path> --file <path|-> [--account <name>]
+  claycli create <path> --file <path|-> [--public] [--account <name>]
   claycli versions <document> [--before <id>]
   claycli version <document> <version-id> [--select <css>] [--range <start:length>]
   claycli restore <document> <version-id> --if-match <etag>
@@ -53,7 +53,7 @@ Usage:
   claycli newsletter send (<document> | --site <site>) <issue> --version <n> (--audience <n> | --at <ISO time>)
   claycli newsletter (cancel | resume) (<document> | --site <site>) <issue>
   claycli analytics (<document> | --site <site>) <report> [--days <n> | --from <YYYY-MM-DD> --to <YYYY-MM-DD>] [--dim <name>] [--page <document>] [--steps <file|->] [--window <minutes>]
-  claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--prune [--prune-max <n>]] [--dry-run]
+  claycli publish <folder> <account folder> [--public] [--subdomain <name>] [--account <name>] [--prune [--prune-max <n>]] [--dry-run]
   claycli trash (list <folder> [--cursor <id>] | file <path> --if-match <etag> | restore <id>) [--account <name>]
 
 Commands that take a <document> also take --json, --host <host> and --hyperclay-url <url>.
@@ -250,7 +250,7 @@ const COMMAND_USAGE = {
   data: 'Usage: claycli data <document> [--write <json|-> --if-match <etag>]\n       claycli data --site <site> [--write <json|-> --if-match <etag> [--replace-all]] [--account <name>]',
   edit: 'Usage: claycli edit <document> (--find <text> --replace <text> [--occurrence <n>] | --edits <file.json>) --if-match <etag>',
   save: 'Usage: claycli save <document> --file <path|-> --if-match <etag>',
-  create: 'Usage: claycli create <path> --file <path|-> [--account <name>]',
+  create: 'Usage: claycli create <path> --file <path|-> [--public] [--account <name>]',
   versions: 'Usage: claycli versions <document> [--before <id>]',
   version: 'Usage: claycli version <document> <version-id> [--select <css>] [--range <start:length>]',
   restore: 'Usage: claycli restore <document> <version-id> --if-match <etag>',
@@ -262,7 +262,7 @@ const COMMAND_USAGE = {
   comments: 'Usage: claycli comments (list (<document> | --site <site>) [--status <status>] [--thread <name>] [--after <id>] [--limit <n>] | (approve | reject | restore | delete) <document> <id...> | reply <document> <id> --body <text> | mode (<document> | --site <site>) (auto-clean | pre-moderate-all) [--scope page|site])',
   newsletter: 'Usage: claycli newsletter ((status | issues) (<document> | --site <site>) | (show | test) (<document> | --site <site>) <issue> | draft (<document> | --site <site>) [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->] [--from-page <document>] | update (<document> | --site <site>) <issue> --version <n> [--subject <text>] [--preheader <text>] [--format markdown|html] [--file <path|->] | setup (<document> | --site <site>) (--create | --save) [--name <text>] [--from-name <text>] [--reply-to <email>] [--postal-address <text>] [--welcome on|off] [--welcome-subject <text>] [--welcome-file <path|->] | domain (<document> | --site <site>) (set <domain> [--from <local part>] | verify) | send (<document> | --site <site>) <issue> --version <n> (--audience <n> | --at <ISO time>) | (cancel | resume) (<document> | --site <site>) <issue>)',
   analytics: 'Usage: claycli analytics (<document> | --site <site>) (summary | timeseries | pages | sources | scroll | sections | goals | funnel | funnels | frustration | errors | vitals | crawlers) [--days <n> | --from <YYYY-MM-DD> --to <YYYY-MM-DD>] [--dim <name>] [--page <document>] [--steps <file|->] [--window <minutes>]',
-  publish: 'Usage: claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--prune [--prune-max <n>]] [--dry-run]',
+  publish: 'Usage: claycli publish <folder> <account folder> [--public] [--subdomain <name>] [--account <name>] [--prune [--prune-max <n>]] [--dry-run]',
   trash: 'Usage: claycli trash (list <folder> [--cursor <id>] | file <path> --if-match <etag> | restore <id>) [--account <name>]',
   mcp: 'Usage: claycli mcp [--read-only] [--hosts <a,b>]',
 };
@@ -328,6 +328,7 @@ const BOOLEAN_FLAGS = {
   '--save': 'save',
   '--replace-all': 'replaceAll',
   '--prune': 'prune',
+  '--public': 'public',
 };
 
 function usageFailure(usage) {
@@ -555,6 +556,7 @@ async function createCommand(argv, context) {
   const actions = await buildForDocument(context, flags);
   const input = { path: positionals[0], html: await readInput(flags.file, context) };
   if (flags.account !== undefined) input.account = flags.account;
+  if (flags.public === true) input.visibility = 'public';
   printResult(await actions.create_document(input), flags, context);
   return 0;
 }
@@ -823,6 +825,7 @@ async function publishCommand(argv, context) {
   const input = { folder: positionals[0], to: positionals[1], dryRun: flags.dryRun === true };
   if (flags.subdomain !== undefined) input.subdomain = flags.subdomain;
   if (flags.account !== undefined) input.account = flags.account;
+  if (flags.public === true) input.visibility = 'public';
   if (flags.pruneMax !== undefined && flags.prune !== true) throw usageFailure(usage);
   if (flags.prune === true) input.prune = true;
   if (flags.pruneMax !== undefined) input.pruneMax = parseWholeNumber(flags.pruneMax, usage);

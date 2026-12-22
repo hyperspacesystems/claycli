@@ -18,6 +18,9 @@ const TOO_LARGE_TO_OUTLINE_HINT =
 const CUT_HINT =
   'The answer was cut to stay within maxChars. Read the rest with range, starting at the end offset shown.';
 
+const PRIVATE_PAGES_HINT =
+  'The pages in privatePages open only for people with access to them. The person makes one public under Share on hyperclay.com; a new page starts public when you publish it with visibility public (--public).';
+
 const WHOLE_READ_FIRST_HINT =
   'Read the whole file with read_document first; save_document replaces all of it.';
 
@@ -726,8 +729,10 @@ export function createActions({ adapters, resolve, session = createSession(), re
         throw new ClayError('invalid-argument', 'A new HTML file needs a path ending in .html, such as notes/plan.html.');
       }
       const { host, adapter } = hyperclayAdapterFor(input, 'putFile');
-      const written = await adapter.putFile(filePath, Buffer.from(String(input.html ?? ''), 'utf8'), { create: true, account: input.account });
-      return { host, ref: `hyperclay:${written.id}`, id: written.id, path: written.path, ...(written.url ? { url: written.url } : {}), etag: written.etag, size: written.size, folders: written.folders ?? [] };
+      const written = await adapter.putFile(filePath, Buffer.from(String(input.html ?? ''), 'utf8'), {
+        create: true, account: input.account, ...(input.visibility ? { visibility: input.visibility } : {}),
+      });
+      return { host, ref: `hyperclay:${written.id}`, id: written.id, path: written.path, ...(written.url ? { url: written.url } : {}), ...(written.visibility ? { visibility: written.visibility } : {}), etag: written.etag, size: written.size, folders: written.folders ?? [] };
     },
 
     async publish_site(input = {}) {
@@ -783,6 +788,7 @@ export function createActions({ adapters, resolve, session = createSession(), re
         subdomain: input.subdomain ?? null,
         refused,
         prune: prune ? { files: doomed, max: pruneMax } : null,
+        visibility: input.visibility,
         remote: {
           putFile: (filePath, bytes, options) => adapter.putFile(filePath, bytes, { ...options, account: input.account }),
           listAllFiles: (folderPath) => adapter.listAllFiles({ account: input.account, path: folderPath }),
@@ -814,6 +820,7 @@ export function createActions({ adapters, resolve, session = createSession(), re
         skipped,
         refused,
         subdomain: result.subdomain,
+        ...(result.privatePages.length ? { privatePages: result.privatePages, hint: PRIVATE_PAGES_HINT } : {}),
         ...(prune ? { trashed: result.trashed, trashFailed: result.trashFailed, prune: result.prune } : {}),
       };
     },

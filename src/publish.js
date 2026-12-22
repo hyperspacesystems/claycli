@@ -165,9 +165,11 @@ async function withRetries(send, wait, { longest = Infinity } = {}) {
 
 // `remote` is { putFile(path, bytes, { create, etag }), listAllFiles(path), claimSubdomain(sitePath, name),
 // trashFile(path, etag) }. File bytes never appear in the answer: only paths, counts and codes.
-// `prune` is { files, max } from planPrune, or null to leave remote-only files alone.
-export async function runPublish({ plan, to, remote, subdomain = null, refused = [], prune = null, wait = sleep }) {
-  const result = { created: [], replaced: [], unchanged: [], failed: [], pending: [], subdomain: null };
+// `prune` is { files, max } from planPrune, or null to leave remote-only files alone. `visibility`
+// goes with new pages only; the server never changes who can open a page it already has, so
+// `privatePages` names every page of this publish that only its owner can open.
+export async function runPublish({ plan, to, remote, subdomain = null, refused = [], prune = null, visibility, wait = sleep }) {
+  const result = { created: [], replaced: [], unchanged: [], failed: [], pending: [], privatePages: [], subdomain: null };
   for (const step of plan.steps) {
     if (step.action === 'unchanged') { result.unchanged.push(step.path); continue; }
     const bytes = step.bytes ?? await fs.readFile(step.local).catch(() => null);
@@ -178,7 +180,9 @@ export async function runPublish({ plan, to, remote, subdomain = null, refused =
     try {
       const answer = await withRetries(() => remote.putFile(`${to}/${step.path}`, bytes, {
         create: step.action === 'create', etag: step.remoteEtag,
+        ...(visibility && step.action === 'create' && step.kind === 'document' ? { visibility } : {}),
       }), wait);
+      if (answer?.visibility === 'private') result.privatePages.push(step.path);
       if (step.action === 'create') result.created.push(step.path);
       else if (answer?.changed === false) result.unchanged.push(step.path);
       else result.replaced.push(step.path);

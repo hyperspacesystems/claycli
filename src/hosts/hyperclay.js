@@ -338,11 +338,11 @@ export function hyperclayClient({
       return request('/files', { query: { account, path, cursor } });
     },
 
-    async putFile(filePath, bytes, { account, create = false, etag } = {}) {
+    async putFile(filePath, bytes, { account, create = false, etag, visibility } = {}) {
       if (!create) requireEtag('Replacing a file', etag);
       return request('/files', {
         method: 'PUT',
-        query: { account, path: filePath },
+        query: { account, path: filePath, visibility },
         raw: bytes,
         headers: { 'X-Operation-Id': randomUUID() },
         etag: create ? undefined : etag,

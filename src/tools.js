@@ -14,6 +14,8 @@ const etag = z
 const id = z.union([z.string(), z.number().int()]).transform(String);
 const site = z.string().describe('A site folder: its path in your account (demos/maya), its address, or hyperclay:<folder id>');
 const account = z.string().optional().describe('The account username, when the key reaches more than one account');
+const visibility = z.enum(['private', 'public']).optional()
+  .describe('Who can open a new HTML file. Leave it out for private; pass public only when the person wants anyone to be able to open it');
 const WRITE_ADDRESS = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true };
 const range = z.object({
   start: z.number().int().min(0),
@@ -182,10 +184,11 @@ const TOOLS = [
     name: 'create_document',
     title: 'Create an HTML file',
     description:
-      'Create a new HTML file at a path in your hyperclay.com account, such as notes/plan.html, with the html you give it. Missing folders are created. Refused if anything already exists at that path. Returns its id (use hyperclay:<id> with the other tools), its address (url) and etag.',
+      'Create a new HTML file at a path in your hyperclay.com account, such as notes/plan.html, with the html you give it. Missing folders are created. Refused if anything already exists at that path. The file is private, so only people with access to it can open it, unless visibility is public. Returns its id (use hyperclay:<id> with the other tools), its address (url), its visibility and its etag. To show a private file to someone, use create_share_link.',
     inputSchema: {
       path: z.string().min(1).describe('Where to create it, ending in .html, such as notes/plan.html'),
       html: z.string(),
+      visibility,
       account,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -559,12 +562,13 @@ const TOOLS = [
     name: 'publish_site',
     title: 'Publish a folder as a site',
     description:
-      'Upload a local folder on this computer to a folder in your hyperclay.com account as a site, returning the site\'s url and file lists. Sends only files that changed (unchanged pages do not count toward the 60 saves a minute limit), creates site.json holding {} if neither side has one, skips hidden files, symlinks and node_modules, and claims the subdomain last. Files only on hyperclay.com are listed in remoteOnly and left alone unless prune is true: after every upload succeeds, prune moves them to the Trash for 30 days. Prune needs an agent key made with "Can move files to Trash", requires a folder that is already a site on hyperclay.com, never moves site.json, _redirects, nested site folders, collection files, case-only matches, or skipped or refused paths, and moves nothing if more than pruneMax files qualify (default 25, max 100). To rename a page, rename it locally, add "/old-name /new-name" (optional status 301, 302, 307 or 308) to _redirects at the top of the folder, and publish with prune. Run with dryRun first to check the plan, and use an absolute folder path.',
+      'Upload a local folder on this computer to a folder in your hyperclay.com account as a site, returning the site\'s url and file lists. Sends only files that changed (unchanged pages do not count toward the 60 saves a minute limit), creates site.json holding {} if neither side has one, skips hidden files, symlinks and node_modules, and claims the subdomain last. Files only on hyperclay.com are listed in remoteOnly and left alone unless prune is true: after every upload succeeds, prune moves them to the Trash for 30 days. Prune needs an agent key made with "Can move files to Trash", requires a folder that is already a site on hyperclay.com, never moves site.json, _redirects, nested site folders, collection files, case-only matches, or skipped or refused paths, and moves nothing if more than pruneMax files qualify (default 25, max 100). New pages are private, so only people with access to them can open them, unless visibility is public; publishing never changes who can open a page that is already there, and privatePages in the answer lists the pages that are private. To rename a page, rename it locally, add "/old-name /new-name" (optional status 301, 302, 307 or 308) to _redirects at the top of the folder, and publish with prune. Run with dryRun first to check the plan, and use an absolute folder path.',
     inputSchema: {
       folder: z.string().min(1).describe('The local folder, preferably an absolute path'),
       to: z.string().min(1).describe('The folder in your account, such as demos/maya'),
       account,
       subdomain: z.string().min(1).max(255).optional(),
+      visibility,
       prune: z.boolean().optional().describe('Move files only on hyperclay.com to the Trash, only when the person asked'),
       pruneMax: z.number().int().min(1).max(100).optional().describe('Maximum remote-only files one prune may move to the Trash (default 25, up to 100)'),
       dryRun: z.boolean().optional(),

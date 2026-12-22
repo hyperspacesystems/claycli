@@ -752,6 +752,12 @@ test('putFile sends raw bytes with If-None-Match: * to create and If-Match to re
     assert.match(seen.headers['x-operation-id'], UUID_PATTERN);
     assert.equal(Buffer.compare(seen.raw, bytes), 0);
 
+    assert.equal(url.searchParams.has('visibility'), false);
+
+    server.answer(201, { id: 10, path: 'demos/maya/index.html', kind: 'document', etag: 'P1', visibility: 'public', changed: true, created: true, folders: [] });
+    await client(server).putFile('demos/maya/index.html', bytes, { create: true, visibility: 'public' });
+    assert.equal(new URL(server.state.requests.at(-1).url, 'http://localhost').searchParams.get('visibility'), 'public');
+
     server.answer(200, { id: 9, path: 'demos/maya/a.bin', kind: 'file', etag: 'E2', changed: true, created: false, folders: [] });
     await client(server).putFile('demos/maya/a.bin', bytes, { etag: 'E1' });
     seen = server.state.requests.at(-1);
