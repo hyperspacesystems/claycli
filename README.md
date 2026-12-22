@@ -69,7 +69,7 @@ Options: `mcp --read-only` offers only the reading tools and hides both `share_s
 | `write_data` | Change an HTML file's structured data, or with `site`, merge top-level keys into `site.json` (`replace: true` replaces the whole object) and update every page in the site |
 | `edit_document` | Replace exact text in the version read; each match must be unique. Shared site values come from `site.json` (`write_data` with `site`), or the save puts them back |
 | `save_document` | Save a whole HTML file. Shared site values come from `site.json` (`write_data` with `site`), or the save puts them back |
-| `create_document` | Create a new HTML file at a path, such as `notes/plan.html`. Missing folders are created; refused if anything is already there |
+| `create_document` | Create a new HTML file at a path, such as `notes/plan.html`. It starts private unless `visibility` is `"public"`. Missing folders are created; refused if anything is already there |
 | `list_versions`, `read_version`, `restore_version` | Version history |
 | `claim_subdomain` | Give an HTML file or a site folder its public address at `<name>.hyperclay.com`. Version history can't undo it, and renaming in place takes the dashboard |
 | `release_subdomain` | Remove the Hyperclay subdomain from an HTML file or a site folder so `<name>.hyperclay.com` stops opening it and the name is free again. On a site folder, also removes the automatic line from `_redirects` |
@@ -119,7 +119,7 @@ claycli data <document> [--write <json|-> --if-match <etag>]
 claycli data --site <site> [--write <json|-> --if-match <etag> [--replace-all]] [--account <name>]
 claycli edit <document> (--find <text> --replace <text> [--occurrence <n>] | --edits <file.json>) --if-match <etag>
 claycli save <document> --file <path|-> --if-match <etag>
-claycli create <path> --file <path|-> [--account <name>]
+claycli create <path> --file <path|-> [--public] [--account <name>]
 claycli versions <document> [--before <id>]
 claycli version <document> <version-id> [--select <css>] [--range <start:length>]
 claycli restore <document> <version-id> --if-match <etag>
@@ -144,7 +144,7 @@ claycli newsletter domain (<document> | --site <site>) (set <domain> [--from <lo
 claycli newsletter send (<document> | --site <site>) <issue> --version <n> (--audience <n> | --at <ISO time>)
 claycli newsletter (cancel | resume) (<document> | --site <site>) <issue>
 claycli analytics (<document> | --site <site>) <report> [--days <n> | --from <YYYY-MM-DD> --to <YYYY-MM-DD>] [--dim <name>] [--page <document>] [--steps <file|->] [--window <minutes>]
-claycli publish <folder> <account folder> [--subdomain <name>] [--account <name>] [--prune [--prune-max <n>]] [--dry-run]
+claycli publish <folder> <account folder> [--public] [--subdomain <name>] [--account <name>] [--prune [--prune-max <n>]] [--dry-run]
 claycli trash (list <folder> [--cursor <id>] | file <path> --if-match <etag> | restore <id>) [--account <name>]
 ```
 
@@ -152,6 +152,12 @@ Preview a site publish before sending anything, then run it again without `--dry
 
 ```bash
 npx -y @panphora/claycli publish ./maya demos/maya --subdomain maya --dry-run
+```
+
+New HTML files from `claycli create`, `claycli publish`, `create_document`, and `publish_site` start private, so only people with access can open them. Pass `--public` (`visibility: "public"` in MCP) to make a new page open to anyone; an older server that does not recognize the setting refuses `--public` instead of ignoring it. Replacing an existing page never changes who can open it, so make an existing private page public under Share on hyperclay.com. `create` returns `visibility`, and `publish` returns `privatePages` with the paths of pages in that publish that only people with access can open.
+
+```bash
+npx -y @panphora/claycli publish ./maya demos/maya --public
 ```
 
 An HTML file is `hyperclay:<id>`, its `hyperclay.com` URL, the dashboard's `https://hyperclay.com/_/open/<id>` link, or its connected custom-domain or site-folder address, with or without `?token=…`. A pasted share link's token is never sent to the server in the lookup. A site folder (a folder holding its own `site.json`) is its path in your account such as `demos/maya`, its address, or `hyperclay:<folder id>`. Content changes and `trash file` need `--if-match` with the etag from a read or `files` listing. `data --site <site> --write` updates every page in the site from `site.json` and exits `1` when any page failed (`pages.failed`). `publish` sends only what changed (unchanged pages do not count toward the 60 saves a minute limit), answers the site's `url`, leaves remote-only files alone unless `--prune` moves them to the Trash for 30 days, and claims the subdomain last. A `_redirects` file at the top of a site folder sends visitors from retired addresses to new ones. Add `--json` to any command for machine-readable output.

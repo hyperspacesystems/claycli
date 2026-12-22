@@ -19,7 +19,7 @@ const CUT_HINT =
   'The answer was cut to stay within maxChars. Read the rest with range, starting at the end offset shown.';
 
 const PRIVATE_PAGES_HINT =
-  'The pages in privatePages open only for people with access to them. The person makes one public under Share on hyperclay.com; a new page starts public when you publish it with visibility public (--public).';
+  'Pages in privatePages open only for people with access to them. An agent cannot make an existing page public; the person makes it public under Share on hyperclay.com. A new page starts public when published with visibility public (--public).';
 
 const WHOLE_READ_FIRST_HINT =
   'Read the whole file with read_document first; save_document replaces all of it.';

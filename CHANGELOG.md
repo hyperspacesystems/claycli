@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- `create` now returns `visibility`, and `publish` returns `privatePages`, the paths of pages in that publish that only people with access can open.
+
+### Changed
+- New HTML files from `claycli create`, `claycli publish`, `create_document`, and `publish_site` now start private, so only people with access can open them. Pass `--public` (`visibility: "public"` in MCP) when creating a page that anyone can open. Replacing an existing page never changes who can open it. On an older server that does not recognize the setting, `--public` is refused instead of ignored.
+
 ## [0.14.0] - 2026-12-20
 
 ### Added
