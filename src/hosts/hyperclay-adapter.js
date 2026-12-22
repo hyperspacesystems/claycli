@@ -156,6 +156,9 @@ export function hyperclayAdapter(client) {
       if (options?.visibility !== undefined || (options?.create && /\.html$/i.test(filePath))) await requireFeature('visibility');
       return client.putFile(filePath, bytes, options);
     },
+    // A publish sends its other files before its pages, so a server that would refuse the pages is
+    // found out before anything is sent.
+    requireVisibility: () => requireFeature('visibility'),
     // A prune moves files only after every upload landed, so a sign-in that cannot move files to
     // the Trash is refused before anything is sent, not after every page has gone up.
     async requireTrash() {

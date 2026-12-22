@@ -146,6 +146,7 @@ function loopbackTarget(url, found, roots, hostOverride, env) {
   const root = roots.find((entry) => entry.port === port) || null;
   const clayServes = Boolean(found.htmlClay) && found.htmlClay.port === port;
 
+  if (hostOverride === 'hyperclay') return hyperclayUrlTarget(url);
   if (hostOverride === 'local') {
     if (!root) throw ambiguousTarget(url.href, hostOverride);
     return localFromUrl(url, roots);

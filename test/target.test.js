@@ -99,6 +99,12 @@ test('discover returns null for a dead app, a wrong version, bad JSON and missin
   assert.equal((await discover(env, platform, { isAlive })).htmlClay, null);
 });
 
+test('a Hyperclay server on this machine is reached when the host is named', async (t) => {
+  const { home, env, platform, discovered: found } = await setup(t);
+  const target = await resolveTarget('https://ada.app.localhost/notes.html?token=secret', { cwd: home, env, platform, discovered: found, hostOverride: 'hyperclay' });
+  assert.deepEqual(target, { host: 'hyperclay', url: 'https://ada.app.localhost/notes.html' });
+});
+
 test('hyperclay ids and hyperclay.com URLs resolve to hyperclay', async (t) => {
   const { home, env, platform } = await setup(t);
   const found = { htmlClay: null, hyperclayLocal: null };

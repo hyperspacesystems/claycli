@@ -782,6 +782,9 @@ export function createActions({ adapters, resolve, session = createSession(), re
         ...(prune ? { trash: doomed.map((entry) => entry.path), prune: pruneView() } : {}),
       };
       if (input.dryRun === true) return summary;
+      if (input.visibility !== undefined || plan.steps.some((step) => step.action === 'create' && step.kind === 'document')) {
+        await adapter.requireVisibility();
+      }
       const result = await runPublish({
         plan,
         to,
