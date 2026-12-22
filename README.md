@@ -69,7 +69,7 @@ Options: `mcp --read-only` offers only the reading tools and hides both `share_s
 | `write_data` | Change an HTML file's structured data, or with `site`, merge top-level keys into `site.json` (`replace: true` replaces the whole object) and update every page in the site |
 | `edit_document` | Replace exact text in the version read; each match must be unique. Shared site values come from `site.json` (`write_data` with `site`), or the save puts them back |
 | `save_document` | Save a whole HTML file. Shared site values come from `site.json` (`write_data` with `site`), or the save puts them back |
-| `create_document` | Create a new HTML file at a path, such as `notes/plan.html`. It starts private unless `visibility` is `"public"`. Missing folders are created; refused if anything is already there |
+| `create_document` | Create a new HTML file at a path, such as `notes/plan.html`. It starts public in a site whose `index.html` is public and private everywhere else, unless `visibility` is `"public"` or `"private"`. Missing folders are created; refused if anything is already there |
 | `list_versions`, `read_version`, `restore_version` | Version history |
 | `claim_subdomain` | Give an HTML file or a site folder its public address at `<name>.hyperclay.com`. Version history can't undo it, and renaming in place takes the dashboard |
 | `release_subdomain` | Remove the Hyperclay subdomain from an HTML file or a site folder so `<name>.hyperclay.com` stops opening it and the name is free again. On a site folder, also removes the automatic line from `_redirects` |
@@ -119,7 +119,7 @@ claycli data <document> [--write <json|-> --if-match <etag>]
 claycli data --site <site> [--write <json|-> --if-match <etag> [--replace-all]] [--account <name>]
 claycli edit <document> (--find <text> --replace <text> [--occurrence <n>] | --edits <file.json>) --if-match <etag>
 claycli save <document> --file <path|-> --if-match <etag>
-claycli create <path> --file <path|-> [--public] [--account <name>]
+claycli create <path> --file <path|-> [--public | --private] [--account <name>]
 claycli versions <document> [--before <id>]
 claycli version <document> <version-id> [--select <css>] [--range <start:length>]
 claycli restore <document> <version-id> --if-match <etag>
@@ -144,7 +144,7 @@ claycli newsletter domain (<document> | --site <site>) (set <domain> [--from <lo
 claycli newsletter send (<document> | --site <site>) <issue> --version <n> (--audience <n> | --at <ISO time>)
 claycli newsletter (cancel | resume) (<document> | --site <site>) <issue>
 claycli analytics (<document> | --site <site>) <report> [--days <n> | --from <YYYY-MM-DD> --to <YYYY-MM-DD>] [--dim <name>] [--page <document>] [--steps <file|->] [--window <minutes>]
-claycli publish <folder> <account folder> [--public] [--subdomain <name>] [--account <name>] [--prune [--prune-max <n>]] [--dry-run]
+claycli publish <folder> <account folder> [--public | --private] [--subdomain <name>] [--account <name>] [--prune [--prune-max <n>]] [--dry-run]
 claycli trash (list <folder> [--cursor <id>] | file <path> --if-match <etag> | restore <id>) [--account <name>]
 ```
 
@@ -154,7 +154,7 @@ Preview a site publish before sending anything, then run it again without `--dry
 npx -y @panphora/claycli publish ./maya demos/maya --subdomain maya --dry-run
 ```
 
-New HTML files from `claycli create`, `claycli publish`, `create_document`, and `publish_site` start private, so only people with access can open them. Pass `--public` (`visibility: "public"` in MCP) to make a new page open to anyone. An older server that does not recognize the setting would make every new page public, so creating a page there is refused. Replacing an existing page never changes who can open it, so make an existing private page public under Share on hyperclay.com. `create` returns `visibility`, and `publish` returns `privatePages` with the paths of pages in that publish that only people with access can open.
+New HTML files from `claycli create`, `claycli publish`, `create_document`, and `publish_site` match their site when you leave visibility unset. In a site whose `index.html` is already public, a new page starts public so links to it work; everywhere else, it starts private so only people with access can open it. The first publish of a new site always starts private when visibility is unset, even when the new folder is inside a site that is already public, and later publishes to that site follow its own `index.html`. If the account's email address is not confirmed, a page with no setting chosen starts private instead of being refused. In a public site, a page with no setting chosen also starts private when it goes into a folder that is on for Send to Agent. Pass `--public` (`visibility: "public"` in MCP) to make a new page open to anyone, or `--private` (`visibility: "private"` in MCP) to keep a new page private in a public site; using both flags together is refused. An older server that does not recognize the setting would make every new page public, so creating a page there is refused. Replacing an existing page never changes who can open it, so make an existing private page public under Share on hyperclay.com. `create` returns `visibility`, and `publish` returns `privatePages` with the paths of pages in that publish that only people with access can open.
 
 ```bash
 npx -y @panphora/claycli publish ./maya demos/maya --public

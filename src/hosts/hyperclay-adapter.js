@@ -153,7 +153,7 @@ export function hyperclayAdapter(client) {
     async putFile(filePath, bytes, options) {
       await requireFeature('file-writes');
       // A server without it makes every new page public, and the tools promise private.
-      if (options?.visibility !== undefined || (options?.create && /\.html$/i.test(filePath))) await requireFeature('visibility');
+      if (options?.visibility !== undefined || (options?.create && /\.(html|htmlclay)$/i.test(filePath))) await requireFeature('visibility');
       return client.putFile(filePath, bytes, options);
     },
     // A publish sends its other files before its pages, so a server that would refuse the pages is

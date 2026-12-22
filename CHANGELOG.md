@@ -3,10 +3,11 @@
 ## [Unreleased]
 
 ### Added
+- `--private` on `claycli create` and `claycli publish` (`visibility: "private"` on `create_document` and `publish_site`) to keep a new page private even inside a site whose `index.html` is public. Passing `--public` and `--private` together is refused.
 - `create` now returns `visibility`, and `publish` returns `privatePages`, the paths of pages in that publish that only people with access can open.
 
 ### Changed
-- New HTML files from `claycli create`, `claycli publish`, `create_document`, and `publish_site` now start private, so only people with access can open them. Pass `--public` (`visibility: "public"` in MCP) when creating a page that anyone can open. Replacing an existing page never changes who can open it. An older server that does not recognize the setting would make every new page public, so creating a page there is refused.
+- New HTML files from `claycli create`, `claycli publish`, `create_document`, and `publish_site` now start private unless added to a site whose `index.html` is already public, where new pages start public so links to them work (or private if the account's email address is not confirmed). The first publish of a new site always starts private when visibility is unset, even when the new folder is inside a site that is already public, and later publishes to that site follow its own `index.html`. Pass `--public` (`visibility: "public"` in MCP) to make any new page open to anyone, or `--private` (`visibility: "private"` in MCP) to keep a new page private in a public site. Replacing an existing page never changes who can open it. An older server that does not recognize the setting would make every new page public, so creating a page there is refused.
 
 ## [0.14.0] - 2026-12-20
 

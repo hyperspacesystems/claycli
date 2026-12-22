@@ -1299,6 +1299,11 @@ test('a server without the feature is refused before any write', async () => {
     await assert.rejects(adapter.listComments('documents', '7'), (error) => error.code === 'not-supported');
     await assert.rejects(adapter.moderateComments('7', { op: 'approve', ids: ['9'] }), (error) => error.code === 'not-supported');
     await assert.rejects(adapter.replyToComment('7', '9', 'Thanks'), (error) => error.code === 'not-supported');
+    server.state.features = ['file-writes'];
+    for (const page of ['notes/a.html', 'notes/a.htmlclay']) {
+      await assert.rejects(adapter.putFile(page, Buffer.from('<p>a</p>'), { create: true }), (error) => error.code === 'not-supported');
+    }
+    assert.ok(!server.state.requests.some((seen) => seen.method === 'PUT'));
     assert.ok(!server.state.requests.some((seen) => seen.method === 'POST'));
     assert.ok(!server.state.requests.some((seen) => new URL(seen.url, 'http://localhost').pathname.includes('/share-links')));
   });

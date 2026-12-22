@@ -169,7 +169,11 @@ async function withRetries(send, wait, { longest = Infinity } = {}) {
 // goes with new pages only; the server never changes who can open a page it already has, so
 // `privatePages` names every page of this publish that only its owner can open. A page asked to be
 // public that the server is still checking opens to everyone on its own, so it is not one of them.
-export async function runPublish({ plan, to, remote, subdomain = null, refused = [], prune = null, visibility, wait = sleep }) {
+export async function runPublish({ plan, to, remote, subdomain = null, refused = [], prune = null, visibility: asked, wait = sleep }) {
+  // site.json lands last, so until then the server reads this folder as part of whatever site is
+  // above it. The first publish of a site therefore says private itself, or its pages would match
+  // that outer site and open to everyone.
+  const visibility = asked ?? (plan.steps.some((step) => step.path === STORE && step.action === 'create') ? 'private' : undefined);
   const result = { created: [], replaced: [], unchanged: [], failed: [], pending: [], privatePages: [], subdomain: null };
   for (const step of plan.steps) {
     if (step.action === 'unchanged') { result.unchanged.push(step.path); continue; }

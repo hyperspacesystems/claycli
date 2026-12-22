@@ -1327,7 +1327,7 @@ test('publish sends two PUTs in order and exits 0', async () => {
   });
 });
 
-test('create --public and publish --public ask for public pages, and nothing asks without the flag', async () => {
+test('create and publish ask for the visibility their flag names, and nothing asks without a flag', async () => {
   await withServer(async ({ base, state, home }) => {
     const folder = await tempFolder({ 'index.html': HTML });
     const asked = () => state.requests.filter((entry) => entry.method === 'PUT').splice(0)
@@ -1339,6 +1339,7 @@ test('create --public and publish --public ask for public pages, and nothing ask
       for (const args of [
         ['create', 'notes/a.html', '--file', file],
         ['create', 'notes/b.html', '--file', file, '--public'],
+        ['create', 'notes/c.html', '--file', file, '--private'],
         ['publish', folder, 'demos/maya', '--public'],
       ]) {
         const result = await runCli([...args, '--json'], { env });
@@ -1347,9 +1348,18 @@ test('create --public and publish --public ask for public pages, and nothing ask
       assert.deepEqual(asked(), [
         ['notes/a.html', null],
         ['notes/b.html', 'public'],
+        ['notes/c.html', 'private'],
         ['demos/maya/index.html', 'public'],
         ['demos/maya/site.json', null],
       ]);
+      for (const args of [
+        ['create', 'notes/d.html', '--file', file, '--public', '--private'],
+        ['publish', folder, 'demos/maya', '--private', '--public'],
+      ]) {
+        const refused = await runCli([...args, '--json'], { env });
+        assert.notEqual(refused.code, 0);
+      }
+      assert.equal(asked().length, 5);
     } finally {
       await fs.rm(folder, { recursive: true, force: true });
     }

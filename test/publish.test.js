@@ -178,6 +178,24 @@ test('sends files, then pages, then site.json, then claims the address', async (
   assert.equal(result.subdomain.url, 'https://maya.hyperclay.com');
 });
 
+test('asks for private pages on the first publish of a site, and leaves the choice to the server after that', async (t) => {
+  const root = await folder(t, { 'index.html': '<html></html>', 'about.html': '<html>about</html>' });
+  const { files } = await walkFolder(root);
+  const { local } = await readLocal(files, 'demos/maya');
+  const sentWith = async (remoteFiles, options = {}) => {
+    const sent = {};
+    const remote = fakeRemote();
+    remote.putFile = async (filePath, bytes, { visibility }) => { sent[filePath] = visibility; return { path: filePath, changed: true, created: true }; };
+    await runPublish({ plan: planPublish({ local, remote: remoteFiles, to: 'demos/maya' }), to: 'demos/maya', remote, wait: async () => {}, ...options });
+    return sent;
+  };
+  const store = { path: 'demos/maya/site.json', kind: 'file', etag: 'S1' };
+
+  assert.deepEqual(await sentWith([]), { 'demos/maya/about.html': 'private', 'demos/maya/index.html': 'private', 'demos/maya/site.json': undefined });
+  assert.deepEqual(await sentWith([], { visibility: 'public' }), { 'demos/maya/about.html': 'public', 'demos/maya/index.html': 'public', 'demos/maya/site.json': undefined });
+  assert.deepEqual(await sentWith([store]), { 'demos/maya/about.html': undefined, 'demos/maya/index.html': undefined });
+});
+
 test('sends the visibility with new pages only, and names every page that is private afterwards', async (t) => {
   const root = await folder(t, { 'index.html': '<html></html>', 'new.html': '<html>new</html>', 'slow.html': '<html>slow</html>', 'style.css': 'p{}' });
   const { files } = await walkFolder(root);
