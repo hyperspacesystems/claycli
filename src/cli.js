@@ -945,6 +945,7 @@ export async function main(argv, { stdin, stdout, stderr, env, cwd }) {
     } else {
       stderr.write(`${redact(clay.message)}\n`);
       if (clay.hint) stderr.write(`${redact(clay.hint)}\n`);
+      for (const [at, text] of (clay.details?.before ?? []).entries()) stderr.write(`before match ${at + 1}: ${redact(JSON.stringify(text))}\n`);
     }
     return exitCode(clay.code);
   }

@@ -169,6 +169,8 @@ test('applyEdits applies unique edits and refuses missing, repeated and overlapp
     assert.equal(error.details.count, 9);
     assert.equal(error.details.offsets.length, 5);
     assert.equal(error.details.offsets[0], BOARD.indexOf('article class="card"'));
+    assert.equal(error.details.before.length, 5);
+    assert.equal(error.details.before[0], BOARD.slice(error.details.offsets[0] - 80, error.details.offsets[0]));
     return true;
   });
 

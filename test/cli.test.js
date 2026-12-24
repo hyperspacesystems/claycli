@@ -463,6 +463,17 @@ test('save with a stale --if-match exits 2 and prints the current etag on stdout
   });
 });
 
+// Bug: the hint speaks of a list that the plain output leaves out.
+test('an edit that matches several places prints what stands before each', async () => {
+  await withServer(async ({ base, home }) => {
+    const folder = await tempFolder({ 'edits.json': JSON.stringify([{ find: '<', replace: '<' }]) });
+    const result = await runCli(['edit', 'hyperclay:1', '--edits', path.join(folder, 'edits.json'), '--if-match', 'E1'], { env: envFor(home, base) });
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /^before match 1: "/m);
+    assert.match(result.stderr, /^before match 2: ".*\S.*"$/m);
+  });
+});
+
 test('create makes a new page from the file it is given', async () => {
   await withServer(async ({ base, state, home }) => {
     const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'claycli-create-test-'));

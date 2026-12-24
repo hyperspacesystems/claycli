@@ -15,6 +15,8 @@ const KEY = /hc(?:ak|at|rt)_[0-9a-f]{64}/;
 const PAGE = /^[a-z0-9_-]+\.(html|htmlclay)$/;
 const FOLDER = /^[a-z0-9_-]+$/;
 const HTML_LIKE = /\.(htm|shtml|xht|xhtml)$/i;
+const HTML_ROOT = /<html[\s>]/i;
+const NOT_WHOLE = 'A page must be a whole HTML document with an <html> element.';
 const STORE = 'site.json';
 const REDIRECTS = '_redirects';
 
@@ -78,6 +80,10 @@ export async function readLocal(files, to) {
     const bytes = await fs.readFile(file.local);
     if (KEY.test(bytes.toString('latin1'))) {
       throw new ClayError('secret-in-content', `${file.path} contains an agent key. Remove it, then publish again.`);
+    }
+    if (isPage(file.path) && !HTML_ROOT.test(bytes.toString('utf8'))) {
+      refused.push({ path: file.path, reason: 'not-whole-html', message: NOT_WHOLE });
+      continue;
     }
     local.push({ ...file, etag: etagOf(bytes), size: bytes.length, kind: isPage(file.path) ? 'document' : 'file' });
   }
@@ -163,6 +169,12 @@ async function withRetries(send, wait, { longest = Infinity } = {}) {
   }
 }
 
+// site.json lands last, so until then the server reads this folder as part of whatever site is
+// above it. The first publish of a site therefore says private itself, or its pages would match
+// that outer site and open to everyone.
+export const visibilityFor = (plan, asked) =>
+  asked ?? (plan.steps.some((step) => step.path === STORE && step.action === 'create') ? 'private' : undefined);
+
 // `remote` is { putFile(path, bytes, { create, etag }), listAllFiles(path), claimSubdomain(sitePath, name),
 // trashFile(path, etag) }. File bytes never appear in the answer: only paths, counts and codes.
 // `prune` is { files, max } from planPrune, or null to leave remote-only files alone. `visibility`
@@ -170,10 +182,7 @@ async function withRetries(send, wait, { longest = Infinity } = {}) {
 // `privatePages` names every page of this publish that only its owner can open. A page asked to be
 // public that the server is still checking opens to everyone on its own, so it is not one of them.
 export async function runPublish({ plan, to, remote, subdomain = null, refused = [], prune = null, visibility: asked, wait = sleep }) {
-  // site.json lands last, so until then the server reads this folder as part of whatever site is
-  // above it. The first publish of a site therefore says private itself, or its pages would match
-  // that outer site and open to everyone.
-  const visibility = asked ?? (plan.steps.some((step) => step.path === STORE && step.action === 'create') ? 'private' : undefined);
+  const visibility = visibilityFor(plan, asked);
   const result = { created: [], replaced: [], unchanged: [], failed: [], pending: [], privatePages: [], subdomain: null };
   for (const step of plan.steps) {
     if (step.action === 'unchanged') { result.unchanged.push(step.path); continue; }

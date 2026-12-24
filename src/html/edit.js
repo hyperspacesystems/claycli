@@ -2,6 +2,7 @@ import { ClayError } from '../errors.js';
 
 const MAX_EDITS = 50;
 const OFFSET_SAMPLE = 5;
+const BEFORE_CHARS = 80;
 
 function invalid(message, hint) {
   return new ClayError('invalid-edits', message, { hint });
@@ -65,8 +66,13 @@ export function applyEdits(html, edits, { scanLimit = false } = {}) {
           'edit-not-unique',
           `Edit ${index + 1} matches ${counted.atLeast ? 'at least ' : ''}${offsets.length} places, so it is ambiguous.`,
           {
-            hint: 'Add surrounding text to `find` so it is unique, or pass `occurrence` to pick one.',
-            details: { index, ...counted, offsets: offsets.slice(0, OFFSET_SAMPLE) },
+            hint: 'Add surrounding text to `find` so it is unique, or pass `occurrence` to pick one. `before` shows what stands in front of each match. A tag with `text=`, or one inside `each=`, is drawn by the page from other content: edit that content, because the page draws the tag again.',
+            details: {
+              index,
+              ...counted,
+              offsets: offsets.slice(0, OFFSET_SAMPLE),
+              before: offsets.slice(0, OFFSET_SAMPLE).map((at) => html.slice(Math.max(0, at - BEFORE_CHARS), at)),
+            },
           },
         );
       }

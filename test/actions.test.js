@@ -85,6 +85,7 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
     requireTrash: 0,
     requireDomains: 0,
     requireVisibility: 0,
+    requireReach: 0,
     listTrash: 0,
     restoreFromTrash: 0,
   };
@@ -347,6 +348,11 @@ function fakeAdapter({ html = ORIGINAL } = {}) {
     async requireVisibility() {
       calls.requireVisibility += 1;
       if (state.visibilityRefused) throw state.visibilityRefused;
+    },
+    async requireReach({ path: folderPath }) {
+      calls.requireReach += 1;
+      if (state.reachRefused) throw state.reachRefused;
+      state.reached = folderPath;
     },
     async requireDomains() {
       calls.requireDomains += 1;
@@ -1157,6 +1163,70 @@ test('publish_site plans a local folder, then publishes it', async (t) => {
   });
   assert.equal(fake.calls.putFile, 2);
   assert.deepEqual(fake.state.uploads.map((upload) => upload[0]), ['demos/maya/index.html', 'demos/maya/site.json']);
+});
+
+test('a private publish names the files that are not pages, in the dry run and in the real one', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'clay-actions-publish-open-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.writeFile(path.join(root, 'index.html'), '<html></html>');
+  await fs.writeFile(path.join(root, 'prices.csv'), 'a,b');
+  await fs.writeFile(path.join(root, 'site.json'), '{}');
+
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake, { cwd: root });
+  const asked = { folder: '.', to: 'demos/maya', visibility: 'private' };
+
+  for (const dryRun of [true, false]) {
+    const answer = await actions.publish_site({ ...asked, dryRun });
+    assert.deepEqual(answer.openFiles, ['prices.csv', 'site.json']);
+    assert.match(answer.hint, /openFiles.*may be able to open it/);
+  }
+
+  const open = await actions.publish_site({ ...asked, visibility: 'public', dryRun: true });
+  assert.equal('openFiles' in open, false);
+});
+
+test('a private publish leaves out the files that the server says are private, and is sure about the rest', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'clay-actions-publish-says-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  for (const [name, text] of [['index.html', '<html></html>'], ['prices.csv', 'a,b'], ['notes.txt', 'x']]) await fs.writeFile(path.join(root, name), text);
+
+  const publishWith = async (said) => {
+    const fake = fakeAdapter();
+    fake.adapter.listAllFiles = async () => (fake.calls.putFile
+      ? Object.entries(said).map(([name, visibility]) => ({ path: `demos/maya/${name}`, kind: 'file', etag: 'U1', visibility }))
+      : []);
+    return actionsFor(fake, { cwd: root }).publish_site({ folder: '.', to: 'demos/maya', visibility: 'private' });
+  };
+
+  const some = await publishWith({ 'prices.csv': 'private', 'notes.txt': 'public' });
+  assert.deepEqual(some.openFiles, ['notes.txt']);
+  assert.match(some.hint, /can open it/);
+  const none = await publishWith({ 'prices.csv': 'private', 'notes.txt': 'private' });
+  assert.equal('openFiles' in none, false);
+  assert.doesNotMatch(none.hint ?? '', /openFiles/);
+  assert.match((await publishWith({ 'prices.csv': 'public' })).hint, /may be able to open it/);
+});
+
+test('the dry run refuses what the real run refuses: a piece of a page, and a place outside the key', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'clay-actions-publish-dry-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.writeFile(path.join(root, 'index.html'), '<html></html>');
+  await fs.writeFile(path.join(root, 'piece.html'), '<p>Only a piece</p>');
+
+  const fake = fakeAdapter();
+  const actions = actionsFor(fake, { cwd: root });
+
+  const dry = await actions.publish_site({ folder: '.', to: 'demos/maya', dryRun: true });
+  assert.deepEqual(dry.create, ['index.html', 'site.json']);
+  assert.deepEqual(dry.refused.map((entry) => [entry.path, entry.reason]), [['piece.html', 'not-whole-html']]);
+  assert.equal(fake.state.reached, 'demos/maya');
+
+  fake.state.reachRefused = new ClayError('not-found', 'No such place, or it is outside what this key can reach.');
+  for (const dryRun of [true, false]) {
+    await assert.rejects(actions.publish_site({ folder: '.', to: 'demos/maya', dryRun }), { code: 'not-found' });
+  }
+  assert.equal(fake.calls.putFile, 0);
 });
 
 test('publish_site passes refused files on so the address is not claimed', async (t) => {

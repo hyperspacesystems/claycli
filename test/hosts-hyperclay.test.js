@@ -183,7 +183,7 @@ async function startServer() {
 
     if (request.method === 'GET' && tail.length === 1 && tail[0] === 'files') {
       const wanted = url.searchParams.get('path');
-      if (wanted === 'demos/missing') {
+      if (wanted === 'demos/missing' || wanted?.startsWith('outside') || (!wanted && state.closedTop)) {
         return refusal(response, 404, 'not-found', 'No folder there.');
       }
       const cursor = url.searchParams.get('cursor');
@@ -856,6 +856,19 @@ test('listAllFiles follows nextCursor across pages and answers [] for a missing 
     server.state.requests.length = 0;
     assert.deepEqual(await adapter.listAllFiles({ path: 'demos/missing' }), []);
     assert.equal(new URL(server.state.requests.at(-1).url, 'http://localhost').pathname, '/_/agent/v1/files');
+  });
+});
+
+test('requireReach accepts a new folder below one the key can list, and refuses a place the key cannot see', async () => {
+  await withServer(async (server) => {
+    const adapter = hyperclayAdapter(client(server));
+    const asked = () => server.state.requests.map((request) => new URL(request.url, 'http://localhost')).filter((url) => url.pathname.endsWith('/files')).map((url) => url.searchParams.get('path'));
+
+    await adapter.requireReach({ path: 'demos/missing' });
+    assert.deepEqual(asked(), ['demos/missing', 'demos']);
+
+    server.state.closedTop = true;
+    await assert.rejects(adapter.requireReach({ path: 'outside/new' }), (error) => error.code === 'not-found' && /outside what this key can reach/.test(error.message));
   });
 });
 

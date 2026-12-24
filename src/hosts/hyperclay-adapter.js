@@ -220,6 +220,21 @@ export function hyperclayAdapter(client) {
       } while (cursor !== undefined && cursor !== null);
       return files;
     },
+    // The server gives one answer for a folder that is not there yet and for one outside the key. A
+    // place is within reach when it or a folder above it can be listed.
+    async requireReach({ account, path }) {
+      const at = path.split('/');
+      for (;;) {
+        try {
+          await client.listFiles({ account, path: at.join('/') });
+          return;
+        } catch (error) {
+          if (error?.code !== 'not-found') throw error;
+          if (!at.length) throw new ClayError('not-found', 'No such place, or it is outside what this key can reach.');
+          at.pop();
+        }
+      }
+    },
     async readSiteData(id) {
       await requireFeature('site-data');
       return client.readSiteData(id);

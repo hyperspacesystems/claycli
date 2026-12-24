@@ -5,7 +5,7 @@ import { applyEdits } from './html/edit.js';
 import { find } from './html/find.js';
 import { outline } from './html/outline.js';
 import { range as sliceRange, select as selectMatches } from './html/select.js';
-import { PRUNE_LIMIT, PRUNE_MAX, planPrune, planPublish, readLocal, runPublish, walkFolder } from './publish.js';
+import { PRUNE_LIMIT, PRUNE_MAX, planPrune, planPublish, readLocal, runPublish, visibilityFor, walkFolder } from './publish.js';
 import { createSession } from './session.js';
 
 const KEY_PATTERN = /hc(?:ak|at|rt)_[0-9a-f]{64}/;
@@ -20,6 +20,11 @@ const CUT_HINT =
 
 const PRIVATE_PAGES_HINT =
   'Pages in privatePages open only for people with access to them. An agent cannot make an existing page public; the person makes it public under Share on hyperclay.com. When visibility is left out, a new page starts public in a site whose index.html is already public (unless the account\'s email address is not confirmed) and private otherwise. Pass public (--public) only when the person wants anyone to be able to open a new page, and private (--private) when the person wants a new page kept private in a public site.';
+
+const openFilesHint = (opens) =>
+  `The files in openFiles are not pages, and private is a setting only for pages. Anyone with the address of one of these files ${opens} open it, even when every page is private. Tell the person which files they are, and leave out anything nobody else should see.`;
+const OPEN_FILES_HINT = openFilesHint('can');
+const PERHAPS_OPEN_FILES_HINT = openFilesHint('may be able to');
 
 const WHOLE_READ_FIRST_HINT =
   'Read the whole file with read_document first; save_document replaces all of it.';
@@ -763,6 +768,7 @@ export function createActions({ adapters, resolve, session = createSession(), re
           hint: 'Publish once without prune, check the folder with list_files, then publish again with prune.',
         });
       }
+      if (!remoteFiles.length) await adapter.requireReach({ account: input.account, path: to });
       const plan = planPublish({ local, remote: remoteFiles, to });
       const refused = [...refusedLocally, ...plan.refused];
       const doomed = prune ? planPrune({ local, remote: remoteFiles, to, skipped, refused }) : [];
@@ -781,9 +787,13 @@ export function createActions({ adapters, resolve, session = createSession(), re
         refused,
         ...(prune ? { trash: doomed.map((entry) => entry.path), prune: pruneView() } : {}),
       };
-      if (input.dryRun === true) return summary;
       if (input.visibility !== undefined || plan.steps.some((step) => step.action === 'create' && step.kind === 'document')) {
         await adapter.requireVisibility();
+      }
+      const filePaths = plan.steps.filter((step) => step.kind === 'file' && step.local).map((step) => step.path);
+      if (input.dryRun === true) {
+        if (visibilityFor(plan, input.visibility) !== 'private') return summary;
+        return { ...summary, ...(filePaths.length ? { openFiles: filePaths, hint: PERHAPS_OPEN_FILES_HINT } : {}) };
       }
       const result = await runPublish({
         plan,
@@ -802,6 +812,19 @@ export function createActions({ adapters, resolve, session = createSession(), re
           },
         },
       });
+      const missing = new Set([...result.failed.map((entry) => entry.path), ...result.pending]);
+      const landed = result.privatePages.length || input.visibility === 'private' ? filePaths.filter((filePath) => !missing.has(filePath)) : [];
+      // Whether a file is as private as the pages that show it is up to the server, and only the listing says it.
+      const says = new Map();
+      try {
+        if (landed.length) for (const entry of await adapter.listAllFiles({ account: input.account, path: to })) says.set(entry.path, entry.visibility);
+      } catch (error) {
+        if (!(error instanceof ClayError)) throw error;
+      }
+      const saidOf = (filePath) => says.get(`${to}/${filePath}`);
+      const openFiles = landed.filter((filePath) => saidOf(filePath) !== 'private');
+      const openHint = openFiles.every((filePath) => saidOf(filePath) === 'public') ? OPEN_FILES_HINT : PERHAPS_OPEN_FILES_HINT;
+      const hints = [...(result.privatePages.length ? [PRIVATE_PAGES_HINT] : []), ...(openFiles.length ? [openHint] : [])];
       let url = null;
       try {
         const view = await adapter.siteView({ site: to, account: input.account });
@@ -823,7 +846,9 @@ export function createActions({ adapters, resolve, session = createSession(), re
         skipped,
         refused,
         subdomain: result.subdomain,
-        ...(result.privatePages.length ? { privatePages: result.privatePages, hint: PRIVATE_PAGES_HINT } : {}),
+        ...(result.privatePages.length ? { privatePages: result.privatePages } : {}),
+        ...(openFiles.length ? { openFiles } : {}),
+        ...(hints.length ? { hint: hints.join(' ') } : {}),
         ...(prune ? { trashed: result.trashed, trashFailed: result.trashFailed, prune: result.prune } : {}),
       };
     },
