@@ -1204,7 +1204,7 @@ test('a file search by a pasted share link sends the address without its token',
   const adapter = hyperclayAdapter({
     async list(query) {
       seen.push(query);
-      return { documents: [], nextCursor: null };
+      return { documents: [{ id: '1', url: 'https://david.hyperclay.com/notes.html' }], nextCursor: null };
     },
   });
   await adapter.list({ where: 'https://david.hyperclay.com/notes.html?token=secret#top' });

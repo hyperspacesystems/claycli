@@ -49,7 +49,8 @@ export function hyperclayAdapter(client) {
 
   async function list({ where, cursor } = {}) {
     const query = { cursor };
-    if (where !== undefined && where !== null && where !== '') {
+    const hasWhere = where !== undefined && where !== null && where !== '';
+    if (hasWhere) {
       if (/hc(?:ak|at|rt)_/.test(String(where))) {
         throw new ClayError('invalid-argument', 'Do not put an agent key in a file search.');
       }
@@ -65,6 +66,24 @@ export function hyperclayAdapter(client) {
       path: doc.path,
       updatedAt: doc.updatedAt,
     }));
+    if (hasWhere && cursor === undefined && documents.length === 0 && !result?.nextCursor && where !== '/') {
+      if (query.account) {
+        try {
+          await client.listFiles({ account: query.account, path: '' });
+        } catch (error) {
+          if (error?.code !== 'not-found') throw error;
+          throw new ClayError(
+            'not-found',
+            `No account, site, or folder matches "${where}". Run \`claycli list\` with no arguments to list everything.`,
+          );
+        }
+      } else {
+        throw new ClayError(
+          'not-found',
+          `No account, site, or folder matches "${where}". Run \`claycli list\` with no arguments to list everything.`,
+        );
+      }
+    }
     return { documents, nextCursor: stringId(result?.nextCursor) };
   }
 

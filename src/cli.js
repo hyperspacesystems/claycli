@@ -444,6 +444,7 @@ async function readJsonArgument(value, context) {
 async function listCommand(argv, context) {
   const usage = COMMAND_USAGE.list;
   const { flags, positionals } = parseCommandArgv(argv, usage);
+  if (positionals.length > 1) throw usageFailure(usage);
   const actions = await buildForDocument(context, flags);
   const input = {};
   if (positionals[0] !== undefined) input.where = positionals[0];

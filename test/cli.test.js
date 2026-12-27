@@ -34,6 +34,7 @@ async function startServer() {
     access: 'read-write',
     remoteFiles: [],
     trashError: null,
+    emptyDocuments: false,
   };
 
   function json(response, status, body) {
@@ -47,19 +48,21 @@ async function startServer() {
     const tail = parts.slice(3);
 
     if (request.method === 'GET' && tail.length === 1 && tail[0] === 'documents') {
-      return json(response, 200, {
-        documents: [
-          {
-            id: '1',
-            account: 'acct_1',
-            path: 'index.html',
-            name: 'index.html',
-            url: 'https://hyperclay.com/d/1',
-            updatedAt: '2024-01-01T00:00:00.000Z',
-          },
-        ],
-        nextCursor: null,
-      });
+      const account = url.searchParams.get('account');
+      const wantedUrl = url.searchParams.get('url');
+      const all = [
+        {
+          id: '1',
+          account: 'acct_1',
+          path: 'index.html',
+          name: 'index.html',
+          url: 'https://hyperclay.com/d/1',
+          updatedAt: '2024-01-01T00:00:00.000Z',
+        },
+      ];
+      const documents = state.emptyDocuments ? [] : all.filter((doc) =>
+        (account === null || doc.account === account) && (wantedUrl === null || doc.url === wantedUrl));
+      return json(response, 200, { documents, nextCursor: null });
     }
 
     if (request.method === 'GET' && tail.length === 2 && tail[0] === 'documents') {
@@ -157,6 +160,10 @@ async function startServer() {
     }
 
     if (request.method === 'GET' && tail.length === 1 && tail[0] === 'files') {
+      const account = url.searchParams.get('account');
+      if (account !== null && account !== 'acct_1') {
+        return json(response, 404, { error: { code: 'not-found', message: 'No such place, or it is outside what this key can reach.' } });
+      }
       return json(response, 200, {
         account: 'acct_1',
         path: url.searchParams.get('path') ?? '',
@@ -1241,6 +1248,38 @@ test('data --write sends the JSON argument itself, never a path', async () => {
     assert.ok(post, 'no data write was sent');
     assert.deepEqual(JSON.parse(post.body).data, { title: 'Notes' });
     assert.deepEqual(state.data, { title: 'Notes' });
+  });
+});
+
+test('list refuses extra words, and an unknown where is not-found instead of an empty list', async () => {
+  await withServer(async ({ base, home, state }) => {
+    const env = envFor(home, base);
+
+    const extra = await runCli(['list', 'one', 'two'], { env });
+    assert.notEqual(extra.code, 0);
+    assert.match(extra.stderr, /Usage: claycli list/);
+    assert.equal(state.requests.length, 0);
+
+    const unknown = await runCli(['list', 'unknownword'], { env });
+    assert.notEqual(unknown.code, 0);
+    assert.match(unknown.stderr, /unknownword/);
+
+    const all = await runCli(['list', '--json'], { env });
+    assert.equal(all.code, 0, all.stderr);
+    assert.equal(JSON.parse(all.stdout).documents.length, 1);
+
+    const account = await runCli(['list', 'acct_1', '--json'], { env });
+    assert.equal(account.code, 0, account.stderr);
+    assert.equal(JSON.parse(account.stdout).documents.length, 1);
+
+    state.emptyDocuments = true;
+    const emptyAccount = await runCli(['list', 'acct_1', '--json'], { env });
+    assert.equal(emptyAccount.code, 0, emptyAccount.stderr);
+    assert.deepEqual(JSON.parse(emptyAccount.stdout).documents, []);
+
+    const emptyAll = await runCli(['list', '--json'], { env });
+    assert.equal(emptyAll.code, 0, emptyAll.stderr);
+    assert.deepEqual(JSON.parse(emptyAll.stdout).documents, []);
   });
 });
 
