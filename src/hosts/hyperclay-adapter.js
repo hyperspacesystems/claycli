@@ -67,20 +67,29 @@ export function hyperclayAdapter(client) {
       updatedAt: doc.updatedAt,
     }));
     if (hasWhere && cursor === undefined && documents.length === 0 && !result?.nextCursor && where !== '/') {
+      let knownAccount = false;
       if (query.account) {
         try {
           await client.listFiles({ account: query.account, path: '' });
+          knownAccount = true;
         } catch (error) {
           if (error?.code !== 'not-found') throw error;
-          throw new ClayError(
-            'not-found',
-            `No account, site, or folder matches "${where}". Run \`claycli list\` with no arguments to list everything.`,
-          );
+          const info = await client.whoami().catch(() => null);
+          const wanted = query.account.toLowerCase();
+          const candidates = [
+            info?.person?.username,
+            info?.team?.username,
+            info?.account?.username,
+            typeof info?.account === 'string' ? info.account : null,
+            info?.key?.account,
+          ];
+          knownAccount = candidates.some((name) => typeof name === 'string' && name.toLowerCase() === wanted);
         }
-      } else {
+      }
+      if (!knownAccount) {
         throw new ClayError(
           'not-found',
-          `No account, site, or folder matches "${where}". Run \`claycli list\` with no arguments to list everything.`,
+          `Nothing found for "${where}" that this key can reach. Run \`claycli list\` with no arguments to list everything.`,
         );
       }
     }

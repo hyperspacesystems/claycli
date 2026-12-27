@@ -161,12 +161,13 @@ async function startServer() {
 
     if (request.method === 'GET' && tail.length === 1 && tail[0] === 'files') {
       const account = url.searchParams.get('account');
-      if (account !== null && account !== 'acct_1') {
+      const wantedPath = url.searchParams.get('path') ?? '';
+      if ((account !== null && account !== 'acct_1') || (!wantedPath && state.closedTop)) {
         return json(response, 404, { error: { code: 'not-found', message: 'No such place, or it is outside what this key can reach.' } });
       }
       return json(response, 200, {
         account: 'acct_1',
-        path: url.searchParams.get('path') ?? '',
+        path: wantedPath,
         files: state.remoteFiles,
         nextCursor: null,
       });
@@ -1276,6 +1277,11 @@ test('list refuses extra words, and an unknown where is not-found instead of an 
     const emptyAccount = await runCli(['list', 'acct_1', '--json'], { env });
     assert.equal(emptyAccount.code, 0, emptyAccount.stderr);
     assert.deepEqual(JSON.parse(emptyAccount.stdout).documents, []);
+
+    state.closedTop = true;
+    const folderScopedEmpty = await runCli(['list', 'acct_1', '--json'], { env });
+    assert.equal(folderScopedEmpty.code, 0, folderScopedEmpty.stderr);
+    assert.deepEqual(JSON.parse(folderScopedEmpty.stdout).documents, []);
 
     const emptyAll = await runCli(['list', '--json'], { env });
     assert.equal(emptyAll.code, 0, emptyAll.stderr);
