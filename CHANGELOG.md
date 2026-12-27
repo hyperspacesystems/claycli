@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.15.0] - 2026-12-27
 
 ### Added
 - `--private` on `claycli create` and `claycli publish` (`visibility: "private"` on `create_document` and `publish_site`) to keep a new page private even inside a site whose `index.html` is public. Passing `--public` and `--private` together is refused.
@@ -9,11 +9,14 @@
 - `list_files` returns `visibility` for each page and file, `"public"` or `"private"`, on a server that sends it.
 - When an edit matches several places, the error lists `before`, the 80 characters in front of each match (for the first five matches).
 
-### Fixed
-- `publish --dry-run` refuses what the real run refuses: a page without an `<html>` element, and a folder that the key cannot reach.
-
 ### Changed
 - New HTML files from `claycli create`, `claycli publish`, `create_document`, and `publish_site` now start private unless added to a site whose `index.html` is already public, where new pages start public so links to them work (or private if the account's email address is not confirmed). The first publish of a new site always starts private when visibility is unset, even when the new folder is inside a site that is already public, and later publishes to that site follow its own `index.html`. Pass `--public` (`visibility: "public"` in MCP) to make any new page open to anyone, or `--private` (`visibility: "private"` in MCP) to keep a new page private in a public site. Replacing an existing page never changes who can open it. An older server that does not recognize the setting would make every new page public, so creating a page there is refused.
+
+### Fixed
+- `publish --dry-run` refuses what the real run refuses: a page without an `<html>` element, and a folder that the key cannot reach.
+- `claycli list <name>` now says when no account, site, or folder matches that name. Before, it printed an empty list.
+- `claycli list` now refuses more than one name.
+- `claycli list <your own account>` now works with an agent key that reaches only one folder.
 
 ## [0.14.0] - 2026-12-20
 
