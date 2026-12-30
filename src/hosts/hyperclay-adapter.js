@@ -355,6 +355,30 @@ export function hyperclayAdapter(client) {
       await requireFeature('newsletters');
       return client.resumeNewsletterIssue(kind, id, issueId);
     },
+    async offer(kind, id) {
+      await requireFeature('app-sales');
+      return client.offer(kind, id);
+    },
+    async setOffer(kind, id, body) {
+      await requireFeature('app-sales');
+      return client.setOffer(kind, id, body);
+    },
+    async checkRelease(kind, id, body) {
+      await requireFeature('app-sales');
+      return client.checkRelease(kind, id, body);
+    },
+    async shipRelease(kind, id, version, body) {
+      await requireFeature('app-sales');
+      return client.shipRelease(kind, id, version, body);
+    },
+    async sales(query) {
+      await requireFeature('app-sales');
+      return client.sales(query);
+    },
+    async refundSale(id, body) {
+      await requireFeature('app-sales');
+      return client.refundSale(id, body);
+    },
     async analytics(kind, id, report, query) {
       await requireFeature('site-analytics');
       return client.analytics(kind, id, report, query);

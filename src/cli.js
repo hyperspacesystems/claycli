@@ -55,6 +55,13 @@ Usage:
   claycli analytics (<document> | --site <site>) <report> [--days <n> | --from <YYYY-MM-DD> --to <YYYY-MM-DD>] [--dim <name>] [--page <document>] [--steps <file|->] [--window <minutes>]
   claycli publish <folder> <account folder> [--public | --private] [--subdomain <name>] [--account <name>] [--prune [--prune-max <n>]] [--dry-run]
   claycli trash (list <folder> [--cursor <id>] | file <path> --if-match <etag> | restore <id>) [--account <name>]
+  claycli app sell (<document> | --site <site>) --price <dollars> [--name <text>] [--version <1.0.0>] [--country <US>]
+  claycli app status (<document> | --site <site>)
+  claycli app stop (<document> | --site <site>) [--give-away]
+  claycli app check (<document> | --site <site>) --version <1.1.0> [--notes <text>] [--move <old>=<new>]... [--retire <name>]...
+  claycli app ship (<document> | --site <site>) --version <1.1.0> --buyers <n>
+  claycli app sales [<document>] [--since <YYYY-MM-DD>] [--before <date>]
+  claycli app refund <sale> --amount <dollars>
 
 Commands that take a <document> also take --json, --host <host> and --hyperclay-url <url>.
 Your agent key is only read from stdin or the CLAY_CLI_KEY environment variable.
@@ -241,6 +248,7 @@ async function status(argv, { stdout, env }) {
   if (typeof k.canManageDomains === 'boolean') stdout.write(`Can manage domains: ${k.canManageDomains ? 'yes' : 'no'}\n`);
   if (typeof k.canSendNewsletters === 'boolean') stdout.write(`Can send newsletters: ${k.canSendNewsletters ? 'yes' : 'no'}\n`);
   if (typeof k.canTrashFiles === 'boolean') stdout.write(`Can move files to Trash: ${k.canTrashFiles ? 'yes' : 'no'}\n`);
+  if (typeof k.canSellApps === 'boolean') stdout.write(`Can sell apps: ${k.canSellApps ? 'yes' : 'no'}\n`);
   return 0;
 }
 
@@ -264,6 +272,7 @@ const COMMAND_USAGE = {
   analytics: 'Usage: claycli analytics (<document> | --site <site>) (summary | timeseries | pages | sources | scroll | sections | goals | funnel | funnels | frustration | errors | vitals | crawlers) [--days <n> | --from <YYYY-MM-DD> --to <YYYY-MM-DD>] [--dim <name>] [--page <document>] [--steps <file|->] [--window <minutes>]',
   publish: 'Usage: claycli publish <folder> <account folder> [--public | --private] [--subdomain <name>] [--account <name>] [--prune [--prune-max <n>]] [--dry-run]',
   trash: 'Usage: claycli trash (list <folder> [--cursor <id>] | file <path> --if-match <etag> | restore <id>) [--account <name>]',
+  app: 'Usage: claycli app (sell (<document> | --site <site>) --price <dollars> [--name <text>] [--version <1.0.0>] [--country <US>] | status (<document> | --site <site>) | stop (<document> | --site <site>) [--give-away] | check (<document> | --site <site>) --version <1.1.0> [--notes <text>] [--move <old>=<new>]... [--retire <name>]... | ship (<document> | --site <site>) --version <1.1.0> --buyers <n> | sales [<document>] [--since <YYYY-MM-DD>] [--before <date>] | refund <sale> --amount <dollars>)',
   mcp: 'Usage: claycli mcp [--read-only] [--hosts <a,b>]',
 };
 
@@ -316,6 +325,17 @@ const FLAG_NAMES = {
   '--at': 'at',
   '--scope': 'scope',
   '--prune-max': 'pruneMax',
+  '--price': 'price',
+  '--country': 'country',
+  '--notes': 'notes',
+  '--buyers': 'buyers',
+  '--since': 'since',
+  '--amount': 'amount',
+};
+
+const REPEATED_FLAGS = {
+  '--move': 'moves',
+  '--retire': 'retired',
 };
 
 const BOOLEAN_FLAGS = {
@@ -330,6 +350,7 @@ const BOOLEAN_FLAGS = {
   '--prune': 'prune',
   '--public': 'public',
   '--private': 'private',
+  '--give-away': 'giveAway',
 };
 
 function usageFailure(usage) {
@@ -348,14 +369,15 @@ function parseCommandArgv(argv, usage) {
       flags[BOOLEAN_FLAGS[name]] = true;
       continue;
     }
-    if (name in FLAG_NAMES) {
+    if (name in FLAG_NAMES || name in REPEATED_FLAGS) {
       let value = inline;
       if (value === undefined) {
         value = argv[i + 1];
         if (value === undefined) throw usageFailure(usage);
         i += 1;
       }
-      flags[FLAG_NAMES[name]] = value;
+      if (name in REPEATED_FLAGS) (flags[REPEATED_FLAGS[name]] ??= []).push(value);
+      else flags[FLAG_NAMES[name]] = value;
       continue;
     }
     if (arg.startsWith('-') && arg !== '-') throw usageFailure(usage);
@@ -868,6 +890,60 @@ async function trashCommand(argv, context) {
   return 0;
 }
 
+function parseDollars(value, usage) {
+  const match = /^(\d{1,4})(?:\.(\d{1,2}))?$/.exec(String(value ?? ''));
+  if (!match) throw usageFailure(usage);
+  return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+}
+
+function parseMoves(moves, usage) {
+  return Object.fromEntries(moves.map((move) => {
+    const at = move.indexOf('=');
+    if (at < 1 || at === move.length - 1) throw usageFailure(usage);
+    return [move.slice(0, at), move.slice(at + 1)];
+  }));
+}
+
+// Money is dollars here and cents in the API. An app that is not on sale yet, or a version that is not safe, exits 1.
+async function appCommand(argv, context) {
+  const usage = COMMAND_USAGE.app;
+  const [verb, ...rest] = argv;
+  const { flags, positionals } = parseCommandArgv(rest, usage);
+  let run;
+  if (verb === 'sales') {
+    if (positionals.length > 1) throw usageFailure(usage);
+    run = (actions) => actions.list_app_sales({ document: positionals[0], since: flags.since, before: flags.before });
+  } else if (verb === 'refund') {
+    if (positionals.length !== 1) throw usageFailure(usage);
+    const amount = parseDollars(flags.amount, usage);
+    run = (actions) => actions.refund_app_sale({ sale: positionals[0], amount });
+  } else {
+    const { input, words } = nodeInput(positionals, flags, usage, 0);
+    if (words.length !== 0) throw usageFailure(usage);
+    if (verb === 'sell') {
+      input.price = parseDollars(flags.price, usage);
+      for (const name of ['name', 'version', 'country']) if (flags[name] !== undefined) input[name] = flags[name];
+      run = (actions) => actions.sell_app(input);
+    } else if (verb === 'check' || verb === 'ship') {
+      if (flags.version === undefined) throw usageFailure(usage);
+      input.version = flags.version;
+      if (verb === 'ship') input.buyers = parseWholeNumber(flags.buyers, usage);
+      else Object.assign(input, { notes: flags.notes, retired: flags.retired, ...(flags.moves ? { moves: parseMoves(flags.moves, usage) } : {}) });
+      run = verb === 'ship' ? (actions) => actions.ship_app_release(input) : (actions) => actions.check_app_release(input);
+    } else if (verb === 'status') {
+      run = (actions) => actions.app_status(input);
+    } else if (verb === 'stop') {
+      run = (actions) => actions.stop_selling_app({ ...input, ...(flags.giveAway ? { give_away: true } : {}) });
+    } else {
+      throw usageFailure(usage);
+    }
+  }
+  const actions = await buildForDocument(context, flags);
+  const result = await run(actions);
+  printResult(result, flags, context);
+  return (verb === 'sell' && result.state !== 'on') || (verb === 'check' && !result.safe) ? 1 : 0;
+}
+
 async function mcpCommand(argv, context) {
   await runMcp({
     env: context.env,
@@ -914,6 +990,7 @@ async function dispatch(argv, context) {
   if (command === 'analytics') return analyticsCommand(rest, context);
   if (command === 'publish') return publishCommand(rest, context);
   if (command === 'trash') return trashCommand(rest, context);
+  if (command === 'app') return appCommand(rest, context);
   context.stderr.write(USAGE);
   return 1;
 }

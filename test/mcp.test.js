@@ -189,6 +189,8 @@ const READ_TOOLS = [
   'list_newsletter_issues',
   'read_newsletter_issue',
   'query_analytics',
+  'app_status',
+  'list_app_sales',
 ];
 
 const ANNOTATIONS = {
@@ -232,15 +234,22 @@ const ANNOTATIONS = {
   cancel_newsletter_issue: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   resume_newsletter_issue: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   publish_site: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  app_status: { readOnlyHint: true, openWorldHint: false },
+  sell_app: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  stop_selling_app: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  check_app_release: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  ship_app_release: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  list_app_sales: { readOnlyHint: true, openWorldHint: false },
+  refund_app_sale: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
 };
 
-test('the server lists forty tools with their annotations', async () => {
+test('the server lists forty-seven tools with their annotations', async () => {
   const { actions } = actionsFor();
   const session = await connect({ actions });
   try {
     const { tools } = await session.client.listTools();
 
-    assert.equal(tools.length, 40);
+    assert.equal(tools.length, 47);
     assert.deepEqual(tools.map((tool) => tool.name).sort(), Object.keys(ANNOTATIONS).sort());
     for (const tool of tools) {
       assert.deepEqual(tool.annotations, ANNOTATIONS[tool.name], tool.name);
@@ -262,7 +271,7 @@ test('the server tells clients its name is claycli', async () => {
   }
 });
 
-test('read-only registers exactly the sixteen read tools', async () => {
+test('read-only registers exactly the eighteen read tools', async () => {
   const { actions } = actionsFor({ readOnly: true });
   const session = await connect({ actions, readOnly: true });
   try {

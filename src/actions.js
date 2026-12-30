@@ -1,5 +1,6 @@
 import path from 'node:path';
 
+import { appActions } from './apps.js';
 import { ClayError } from './errors.js';
 import { applyEdits } from './html/edit.js';
 import { find } from './html/find.js';
@@ -555,6 +556,8 @@ export function createActions({ adapters, resolve, session = createSession(), re
       const result = await adapter.replyToComment(id, String(input.commentId), input.body);
       return { ref, host, comment: result.comment };
     },
+
+    ...appActions({ nodeFor, targetFor, hyperclayAdapterFor, refuseReadOnly }),
 
     async newsletter_status(input = {}) {
       const { host, adapter, id, ref, kind } = await nodeFor(input);

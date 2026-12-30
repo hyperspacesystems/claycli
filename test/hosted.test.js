@@ -111,11 +111,12 @@ async function startHostedServer({ allow } = {}) {
   return { server, api, url: `http://127.0.0.1:${server.address().port}/` };
 }
 
-test('hostedTools offers every stdio tool but publish_site, with no host and a required etag', () => {
-  const names = TOOLS.map((tool) => tool.name);
+const HOSTED = TOOLS.map((tool) => tool.name).filter((name) => name !== 'publish_site' && !/^(app_status|stop_selling_app|list_app_sales)$|_app(_release|_sale)?$/.test(name));
+
+test('hostedTools offers every stdio tool but publish_site and those that sell apps, with no host and a required etag', () => {
   const hosted = hostedTools();
 
-  assert.deepEqual(hosted.map((tool) => tool.name), names.filter((name) => name !== 'publish_site'));
+  assert.deepEqual(hosted.map((tool) => tool.name), HOSTED);
   assert.equal(hosted.length, 39);
 
   for (const tool of hosted) {
@@ -177,7 +178,7 @@ test('the hosted server answers listTools and read_document over real HTTP with 
   const listed = await client.listTools();
   assert.deepEqual(
     listed.tools.map((tool) => tool.name),
-    TOOLS.map((tool) => tool.name).filter((name) => name !== 'publish_site'),
+    HOSTED,
   );
   assert.equal(listed.tools.length, 39);
 

@@ -31,6 +31,7 @@ export const HINTS = {
   'operation-reused': 'Send each new change with a new operation id.',
   'save-already-applied': 'This change was already saved. Read the file again to see what it holds.',
   'trash-not-allowed': 'Make an agent key with "Can move files to Trash" in the dashboard under Agent keys (existing keys cannot be edited), then run `claycli login` and paste it.',
+  'sell-not-allowed': 'Make an agent key with "Can sell apps" in the dashboard under Agent keys (existing keys cannot be edited), then run `claycli login` and paste it.',
   'not-in-a-site': TRASH_IN_DASHBOARD,
   'site-json': TRASH_IN_DASHBOARD,
   'site-home': TRASH_IN_DASHBOARD,
@@ -402,6 +403,33 @@ export function hyperclayClient({
     setCommentMode(kind, id, body) {
       return etagFreeWrite(`/${kind}/${encodeURIComponent(id)}/comments/mode`, { ...body, operationId: randomUUID() },
         (answer) => typeof answer?.mode === 'string');
+    },
+
+    offer(kind, id) {
+      return request(`/${kind}/${encodeURIComponent(id)}/offer`);
+    },
+
+    async setOffer(kind, id, body) {
+      const answer = await request(`/${kind}/${encodeURIComponent(id)}/offer`, { method: 'PUT', body, noEtag: true });
+      if (typeof answer?.state !== 'string') throw lostOutcome();
+      return answer;
+    },
+
+    checkRelease(kind, id, body) {
+      return etagFreeWrite(`/${kind}/${encodeURIComponent(id)}/releases`, body, (answer) => typeof answer?.safe === 'boolean');
+    },
+
+    shipRelease(kind, id, version, body) {
+      return etagFreeWrite(`/${kind}/${encodeURIComponent(id)}/releases/${encodeURIComponent(version)}/ship`, body,
+        (answer) => typeof answer?.version === 'string');
+    },
+
+    sales({ app, since, before } = {}) {
+      return request('/sales', { query: { app, since, before } });
+    },
+
+    refundSale(id, body) {
+      return etagFreeWrite(`/sales/${encodeURIComponent(id)}/refund`, body, (answer) => typeof answer?.state === 'string');
     },
 
     newsletter(kind, id) {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { appTools } from './apps.js';
 import { asClayError } from './errors.js';
 
 const INSTRUCTIONS =
@@ -24,6 +25,9 @@ const range = z.object({
 
 const READ = { readOnlyHint: true, openWorldHint: false };
 const DESTRUCTIVE = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
+
+const APP_TOOLS = appTools({ document, site, account });
+const NOT_HOSTED = new Set(['publish_site', ...APP_TOOLS.map((tool) => tool.name)]);
 
 const TOOLS = [
   {
@@ -576,6 +580,7 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     read: false,
   },
+  ...APP_TOOLS,
 ];
 
 const HOSTED_INSTRUCTIONS =
@@ -588,7 +593,7 @@ const requiredEtag = z.string().min(1).describe('The etag from your last read of
 // write names the etag it read, because nothing is remembered between requests.
 // `allow(name)` lets the host hide tools the caller's access level cannot use.
 export function hostedTools({ allow = () => true } = {}) {
-  return TOOLS.filter((tool) => tool.name !== 'publish_site')
+  return TOOLS.filter((tool) => !NOT_HOSTED.has(tool.name))
     .filter((tool) => allow(tool.name))
     .map((tool) => {
       const inputSchema = {};
