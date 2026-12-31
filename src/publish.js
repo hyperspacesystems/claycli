@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import { ClayError } from './errors.js';
+import { isPageName } from './page-name.js';
 
 export const MAX_FILES = 2000;
 export const MAX_FOLDER_DEPTH = 5;
@@ -12,7 +13,6 @@ export const PRUNE_MAX = 25;
 export const PRUNE_LIMIT = 100;
 const TOOLING = new Set(['node_modules', 'bower_components', 'CVS']);
 const KEY = /hc(?:ak|at|rt)_[0-9a-f]{64}/;
-const PAGE = /^[a-z0-9_-]+\.(html|htmlclay)$/;
 const FOLDER = /^[a-z0-9_-]+$/;
 const HTML_LIKE = /\.(htm|shtml|xht|xhtml)$/i;
 const HTML_ROOT = /<html[\s>]/i;
@@ -21,7 +21,8 @@ const STORE = 'site.json';
 const REDIRECTS = '_redirects';
 
 export const etagOf = (bytes) => createHash('sha256').update(bytes).digest('hex').slice(0, 16);
-export const isPage = (filePath) => /\.(html|htmlclay)$/.test(filePath);
+// hyperclay.com takes a page's ending in small letters only, and keeps NOTES.HTML as a plain file.
+export const isPage = (filePath) => /\.[a-z]+$/.test(filePath) && isPageName(filePath);
 
 // Every regular file under `root`, by its path relative to `root` with "/" separators. Hidden
 // entries, symlinks, tooling folders and anything that is not a regular file are skipped and named.
@@ -64,7 +65,7 @@ function refusalFor(to, relPath) {
   const folders = segments.slice(0, -1);
   if (folders.length > MAX_FOLDER_DEPTH) return 'too-deep';
   if (folders.some((folder) => !FOLDER.test(folder))) return 'folder-name';
-  if (isPage(name) && !PAGE.test(name)) return 'page-name';
+  if (isPage(name) && !/^[a-z0-9_-]+\.[a-z]+$/.test(name)) return 'page-name';
   if (HTML_LIKE.test(name)) return 'html-like-name';
   return null;
 }

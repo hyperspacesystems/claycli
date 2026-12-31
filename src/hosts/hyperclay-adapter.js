@@ -1,4 +1,5 @@
 import { ClayError } from '../errors.js';
+import { isPageName } from '../page-name.js';
 import { parseSiteTarget } from '../site-target.js';
 
 const PLAIN_USERNAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
@@ -181,7 +182,7 @@ export function hyperclayAdapter(client) {
     async putFile(filePath, bytes, options) {
       await requireFeature('file-writes');
       // A server without it makes every new page public, and the tools promise private.
-      if (options?.visibility !== undefined || (options?.create && /\.(html|htmlclay)$/i.test(filePath))) await requireFeature('visibility');
+      if (options?.visibility !== undefined || (options?.create && isPageName(filePath))) await requireFeature('visibility');
       return client.putFile(filePath, bytes, options);
     },
     // A publish sends its other files before its pages, so a server that would refuse the pages is

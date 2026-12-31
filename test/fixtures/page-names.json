@@ -1,0 +1,31 @@
+{
+  "about": "The one list of example names for the endings of a page. Every repo copies it and tests its own rule against it. Endings are compared without upper and lower case.",
+  "pages": {
+    "notes.html": "notes",
+    "notes.htmlclay": "notes",
+    "notes.hyperclay": "notes",
+    "X.HYPERCLAY": "X",
+    "a.b.hyperclay": "a.b",
+    "notes.hyperclay.html": "notes.hyperclay",
+    "team/notes.hyperclay": "team/notes"
+  },
+  "notPages": [
+    "",
+    ".html",
+    ".htmlclay",
+    ".hyperclay",
+    "team/.hyperclay",
+    "hyperclay",
+    "noteshyperclay",
+    "notes.hyperclay.txt",
+    "notes.hyperclayx",
+    "notes.hyperclay/",
+    ".hyperclay/versions"
+  ],
+  "lookupOrder": [
+    ".html",
+    ".htmlclay",
+    ".hyperclay"
+  ],
+  "newEnding": ".hyperclay"
+}

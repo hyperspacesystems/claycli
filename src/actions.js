@@ -6,7 +6,7 @@ import { applyEdits } from './html/edit.js';
 import { find } from './html/find.js';
 import { outline } from './html/outline.js';
 import { range as sliceRange, select as selectMatches } from './html/select.js';
-import { PRUNE_LIMIT, PRUNE_MAX, planPrune, planPublish, readLocal, runPublish, visibilityFor, walkFolder } from './publish.js';
+import { isPage, PRUNE_LIMIT, PRUNE_MAX, planPrune, planPublish, readLocal, runPublish, visibilityFor, walkFolder } from './publish.js';
 import { createSession } from './session.js';
 
 const KEY_PATTERN = /hc(?:ak|at|rt)_[0-9a-f]{64}/;
@@ -733,7 +733,7 @@ export function createActions({ adapters, resolve, session = createSession(), re
     async create_document(input) {
       refuseReadOnly();
       const filePath = String(input.path ?? '').trim();
-      if (!/\.(html|htmlclay)$/.test(filePath)) {
+      if (!isPage(filePath)) {
         throw new ClayError('invalid-argument', 'A new HTML file needs a path ending in .html, such as notes/plan.html.');
       }
       const { host, adapter } = hyperclayAdapterFor(input, 'putFile');

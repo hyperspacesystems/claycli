@@ -5,8 +5,8 @@ import { homeDir } from './credentials.js';
 import { discover } from './discovery.js';
 import { ClayError } from './errors.js';
 import { htmlClayDocumentId } from './hosts/htmlclay.js';
+import { isDocumentName } from './page-name.js';
 
-const DOCUMENT_EXTENSIONS = new Set(['.html', '.htm', '.htmlclay']);
 const HYPERCLAY_REFERENCE = /^hyperclay:(\d+)$/;
 const URL_PATTERN = /^https?:\/\//i;
 
@@ -212,9 +212,9 @@ export async function resolveTarget(
     throw new ClayError('not-found', `There is no file at ${absolute}.`, { hint: DOCUMENT_FORMS });
   }
 
-  if (!DOCUMENT_EXTENSIONS.has(path.extname(file).toLowerCase())) {
+  if (!isDocumentName(file)) {
     throw new ClayError('not-a-document', `That is not an HTML file: ${file}.`, {
-      hint: 'claycli works on .html, .htm and .htmlclay files.',
+      hint: 'claycli works on .html, .htm, .hyperclay and .htmlclay files.',
     });
   }
 
