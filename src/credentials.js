@@ -106,10 +106,12 @@ export function savedServer(env = process.env) {
     throw unreadableServer(file);
   }
   try {
-    return originOf(JSON.parse(text).server || undefined);
+    const { server } = JSON.parse(text);
+    if (typeof server === 'string') return originOf(server);
   } catch {
-    throw unreadableServer(file);
+    // Said below.
   }
+  throw unreadableServer(file);
 }
 
 function unreadableServer(file) {

@@ -92,7 +92,9 @@ test('an address where no Hyperclay server answers is refused, and no key is sen
     assert.match(chosen.stderr, /127\.0\.0\.1:\d+ does not answer as a Hyperclay server\./);
     const login = await run(['login', '--hyperclay-url', base], env, `${KEY}\n`);
     assert.match(login.stderr, /does not answer as a Hyperclay server/);
-    assert.ok(seen.length === 2 && seen.every((request) => request.authorization === null));
+    const started = await run(['login', '--start', '--hyperclay-url', base], env);
+    assert.match(started.stderr, /does not answer as a Hyperclay server/);
+    assert.ok(seen.length === 3 && seen.every((request) => request.authorization === null));
   }
   assert.match((await run(['server', off.base], env)).stderr, /does not have agent keys turned on\./);
   assert.equal(elsewhere.seen.length, 0, 'the redirect is not followed');
@@ -117,8 +119,10 @@ test('a flag wins over the variable, the variable over the saved server, and a b
   assert.equal(baseUrl({ env }), 'https://saved.com');
   assert.equal(baseUrl({ env: { ...env, CLAY_CLI_URL: 'https://variable.com' } }), 'https://variable.com');
   assert.equal(baseUrl({ flag: 'flag.com', env: { ...env, CLAY_CLI_URL: 'https://variable.com' } }), 'https://flag.com');
-  await fs.writeFile(serverPath(env), '{');
-  assert.throws(() => baseUrl({ env }), /could not read/);
+  for (const broken of ['{', '{}', '{"server":7}']) {
+    await fs.writeFile(serverPath(env), broken);
+    assert.throws(() => baseUrl({ env }), /could not read/, broken);
+  }
 });
 
 test('an address is cut to its origin, and one with a name in it is refused', () => {
@@ -158,4 +162,21 @@ test('an address on a server that runs on this computer goes to that server', as
   assert.deepEqual(await resolveTarget('http://localhost:8845/_/open/7', options), { host: 'hyperclay', id: '7', ref: 'hyperclay:7' });
   assert.deepEqual(await resolveTarget('http://maya.localhost:8845/notes', options), { host: 'hyperclay', url: 'http://maya.localhost:8845/notes' });
   await assert.rejects(resolveTarget('http://localhost:8846/notes', options), /Nothing is serving port 8846/);
+});
+
+test('an open link of another server is refused, because its number is another file here', async (t) => {
+  const { base, seen } = await serve(t, hyperclay);
+  const env = { HOME: await tempHome(t) };
+  await saveServer(base, env);
+  await saveKey(base, KEY, env);
+  const read = await run(['read', 'https://hyperclay.com/_/open/7'], env);
+  assert.equal(read.code, 1, read.stdout);
+  assert.match(read.stderr, new RegExp(`file on another server\\. claycli uses ${new URL(base).host}\\.`));
+  assert.equal(seen.some((request) => request.url.includes('documents')), false);
+
+  const options = { env, discovered: { htmlClay: null, hyperclayLocal: null } };
+  await assert.rejects(resolveTarget('https://acme.com/_/open/7', { ...options, hyperclayBase: 'https://hyperclay.com' }), /another server/);
+  for (const address of ['https://hyperclay.com/_/open/7', 'http://www.hyperclay.com/_/open/7']) {
+    assert.equal((await resolveTarget(address, { ...options, hyperclayBase: 'https://hyperclay.com' })).id, '7');
+  }
 });

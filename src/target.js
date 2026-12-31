@@ -145,7 +145,7 @@ function htmlClayFromUrl(url, port, env, found) {
 function isOnServer(url, base) {
   if (!base) return false;
   const server = new URL(base);
-  return url.protocol === server.protocol && url.port === server.port
+  return url.port === server.port
     && (url.hostname === server.hostname || url.hostname.endsWith(`.${server.hostname}`));
 }
 
@@ -154,7 +154,7 @@ function loopbackTarget(url, found, roots, hostOverride, env, hyperclayBase) {
   const root = roots.find((entry) => entry.port === port) || null;
   const clayServes = Boolean(found.htmlClay) && found.htmlClay.port === port;
 
-  if (hostOverride === 'hyperclay' || (!hostOverride && isOnServer(url, hyperclayBase))) return hyperclayUrlTarget(url);
+  if (hostOverride === 'hyperclay' || (!hostOverride && isOnServer(url, hyperclayBase))) return hyperclayUrlTarget(url, hyperclayBase);
   if (hostOverride === 'local') {
     if (!root) throw ambiguousTarget(url.href, hostOverride);
     return localFromUrl(url, roots);
@@ -171,8 +171,16 @@ function loopbackTarget(url, found, roots, hostOverride, env, hyperclayBase) {
 // A hyperclay.com address someone pasted. The dashboard's `/_/open/<id>` (the "Edit with your
 // agent" prompt) already names the file. A share link carries its token in the query; the lookup
 // needs only the address, and the token must never travel to the server inside a lookup query.
-export function hyperclayUrlTarget(url) {
+//
+// The number in `/_/open/<id>` means a file of that server alone: on another server it is
+// somebody else's file, or the person's own but the wrong one.
+export function hyperclayUrlTarget(url, base = null) {
   const open = /^\/_\/open\/(\d+)\/?$/.exec(url.pathname);
+  if (open && base && !isOnServer(url, base)) {
+    throw new ClayError('not-found', `That link is for a file on another server. claycli uses ${new URL(base).host}.`, {
+      hint: 'To work on that file, choose its server with `claycli server <address>`.',
+    });
+  }
   if (open) return { host: 'hyperclay', id: open[1], ref: `hyperclay:${open[1]}` };
   return { host: 'hyperclay', url: `${url.origin}${url.pathname}` };
 }
@@ -206,7 +214,7 @@ export async function resolveTarget(
     if (url) {
       if (!isLoopback(url.hostname)) {
         if (hostOverride && hostOverride !== 'hyperclay') throw ambiguousTarget(reference, hostOverride);
-        return hyperclayUrlTarget(url);
+        return hyperclayUrlTarget(url, hyperclayBase);
       }
       return loopbackTarget(url, found, roots, hostOverride, env, hyperclayBase);
     }

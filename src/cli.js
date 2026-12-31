@@ -195,7 +195,7 @@ async function login(argv, { stdin, stdout, stderr, env }) {
     if (mode === '--start') {
       const url = await startLogin(base, { env });
       if (flags.json) stdout.write(`${JSON.stringify({ status: 'waiting', url }, null, 2)}\n`);
-      else stdout.write(`Opened ${url}\nIf no browser window opened, open that address yourself. Then run: npx -y @panphora/claycli login --wait\n`);
+      else stdout.write(`Opened ${url}\nIf no browser window opened, open that address yourself. Then run: ${speaker({ base, env })('npx -y @panphora/claycli login --wait')}\n`);
       return 0;
     }
     if (mode === '--wait') {
