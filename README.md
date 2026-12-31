@@ -2,7 +2,7 @@
 
 Let AI agents read and edit [Hyperclay](https://hyperclay.com) HTML files and publish sites, from the command line or as an MCP server for Claude Code, Claude Desktop and Cursor.
 
-> Works with hyperclay.com. Support for the HTML Clay and Hyperclay Local desktop apps comes in a later version.
+> Works with hyperclay.com. Support for the Hyperclay Desktop and Hyperclay Local desktop apps comes in a later version.
 
 ## How it works
 

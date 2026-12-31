@@ -42,7 +42,7 @@ async function makeDir(dir) {
   return fs.realpath(dir);
 }
 
-test('a folder only HTML Clay serves is found', async (t) => {
+test('a folder only Hyperclay Desktop serves is found', async (t) => {
   const { home, env, platform } = await setup(t);
   const notes = await makeDir(path.join(home, 'notes'));
   const other = await makeDir(path.join(home, 'other'));

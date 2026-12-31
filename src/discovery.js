@@ -35,7 +35,7 @@ function isObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
-// htmlClay reads HTML Clay's own config folder: the port it answers on, the agent
+// htmlClay reads Hyperclay Desktop's own config folder: the port it answers on, the agent
 // token a program sends (null when the file is missing or not a token), and the
 // folders it serves, each path compared after resolving links.
 export async function htmlClay(env = process.env, platform = process.platform) {
@@ -61,7 +61,7 @@ async function realPathOrSelf(file) {
   }
 }
 
-// readAgentToken is the token HTML Clay wrote at start: 32 random bytes as hex.
+// readAgentToken is the token Hyperclay Desktop wrote at start: 32 random bytes as hex.
 async function readAgentToken(file) {
   let text;
   try {

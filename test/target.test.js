@@ -164,7 +164,7 @@ test('loopback URLs go to the app serving that port', async (t) => {
   );
 });
 
-test('files go to Hyperclay Local inside a root, to HTML Clay under home, and nowhere without an app', async (t) => {
+test('files go to Hyperclay Local inside a root, to Hyperclay Desktop under home, and nowhere without an app', async (t) => {
   const { home, env, platform } = await setup(t);
   const root = await bothApps(home);
   const found = await discover(env, platform, { isAlive });

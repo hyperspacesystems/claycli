@@ -222,7 +222,7 @@ test('a refusal keeps its code and gets the lane hint', async () => {
     await assert.rejects(client(server, TOKEN).read(htmlClayDocumentId('/home/me/index.html')), (error) => {
       assert.equal(error.code, 'not-reachable');
       assert.equal(error.status, 404);
-      assert.equal(error.hint, 'Open the file in HTML Clay, or serve or trust its folder, then try again.');
+      assert.equal(error.hint, 'Open the file in Hyperclay Desktop, or serve or trust its folder, then try again.');
       return true;
     });
   });
@@ -324,7 +324,7 @@ test('a file outside the home folder is refused before any request', async (t) =
   });
 });
 
-test('buildActions registers the HTML Clay adapter', async (t) => {
+test('buildActions registers the Hyperclay Desktop adapter', async (t) => {
   const home = await tempHome(t);
   const file = path.join(home, 'index.html');
   await fs.writeFile(file, HOME_HTML, 'utf8');

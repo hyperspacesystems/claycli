@@ -7,12 +7,12 @@ import { HINTS, hyperclayClient } from './hyperclay.js';
 
 const LANE_HINTS = {
   ...HINTS,
-  'not-reachable': 'Open the file in HTML Clay, or serve or trust its folder, then try again.',
+  'not-reachable': 'Open the file in Hyperclay Desktop, or serve or trust its folder, then try again.',
   'read-required': 'This change removes items you have not read. Read the data again, then send the change.',
-  unauthorized: "HTML Clay's agent token changed. Restart this program so it reads the new token.",
+  unauthorized: "Hyperclay Desktop's agent token changed. Restart this program so it reads the new token.",
 };
 
-// htmlClayDocumentId is the id HTML Clay's agent lane gives a document: p_ and the
+// htmlClayDocumentId is the id Hyperclay Desktop's agent lane gives a document: p_ and the
 // base64url of its real absolute path.
 export function htmlClayDocumentId(file) {
   return `p_${Buffer.from(file, 'utf8').toString('base64url')}`;
@@ -20,7 +20,7 @@ export function htmlClayDocumentId(file) {
 
 // laneFetch sends one request with node:http and answers the part of a fetch
 // Response the client reads. Node's fetch adds Sec-Fetch-Mode to every request,
-// and HTML Clay's lane refuses a request that carries a header a browser sends.
+// and Hyperclay Desktop's lane refuses a request that carries a header a browser sends.
 // A redirect is answered as it is, never followed.
 function laneFetch(url, { method = 'GET', headers = {}, body, signal } = {}) {
   return new Promise((resolve, reject) => {
@@ -44,15 +44,15 @@ function laneFetch(url, { method = 'GET', headers = {}, body, signal } = {}) {
   });
 }
 
-// htmlClayClient is the hosted client pointed at HTML Clay's loopback lane. The
-// token is sent when HTML Clay wrote one; a lane that predates it needs none.
+// htmlClayClient is the hosted client pointed at Hyperclay Desktop's loopback lane. The
+// token is sent when Hyperclay Desktop wrote one; a lane that predates it needs none.
 export function htmlClayClient({ port, token = null, fetchImpl = laneFetch, timeoutMs = 30000 } = {}) {
   return hyperclayClient({
     base: `http://127.0.0.1:${port}`,
     getKey: async () => token,
     fetchImpl,
     timeoutMs,
-    label: 'HTML Clay',
+    label: 'Hyperclay Desktop',
     requireKey: false,
     hints: LANE_HINTS,
     noLane: 'This HTML Clay has no agent lane. Update HTML Clay, then try again.',
@@ -110,7 +110,7 @@ export function htmlClayAdapter(client) {
       const listed = await client.list();
       const match = (listed?.documents ?? []).find((doc) => sameUrl(doc.url, target.ref));
       if (!match) {
-        throw new ClayError('not-found', 'HTML Clay has no open file at that address.', {
+        throw new ClayError('not-found', 'Hyperclay Desktop has no open file at that address.', {
           hint: LANE_HINTS['not-reachable'],
         });
       }

@@ -13,12 +13,12 @@ const URL_PATTERN = /^https?:\/\//i;
 const DOCUMENT_FORMS =
   'Give an HTML file as a hyperclay:<id> reference or a hyperclay.com URL, a local URL like http://127.0.0.1:4321/notes.html, or a file path.';
 
-const OPEN_AN_APP = 'Open HTML Clay, or put the file in a folder Hyperclay Local serves.';
+const OPEN_AN_APP = 'Open Hyperclay Desktop, or put the file in a folder Hyperclay Local serves.';
 
 function ambiguousTarget(document, hostOverride) {
   const hints = {
     hyperclay: 'hyperclay.com serves hyperclay:<id> references and hyperclay.com URLs, not this.',
-    htmlclay: 'HTML Clay serves files inside your home folder.',
+    htmlclay: 'Hyperclay Desktop serves files inside your home folder.',
     local: 'Hyperclay Local serves files inside the folders it has open.',
   };
   return new ClayError('ambiguous-target', `claycli cannot send ${document} to ${hostOverride}.`, {
@@ -28,7 +28,7 @@ function ambiguousTarget(document, hostOverride) {
 
 function hostUnavailable(port) {
   return new ClayError('host-unavailable', `Nothing is serving port ${port}.`, {
-    hint: `Neither HTML Clay nor Hyperclay Local is serving port ${port}. Open the app, then try again.`,
+    hint: `Neither Hyperclay Desktop nor Hyperclay Local is serving port ${port}. Open the app, then try again.`,
   });
 }
 
@@ -115,12 +115,12 @@ function localFromUrl(url, roots) {
 const SERVED_SUFFIX = '.htmlclay.localhost';
 
 // servedTarget is a served folder's address as the file it names, through the
-// folder list HTML Clay's config held when this process started.
+// folder list Hyperclay Desktop's config held when this process started.
 function servedTarget(url, found, port) {
   const name = url.hostname.toLowerCase().slice(0, -SERVED_SUFFIX.length);
   const folder = (found.htmlClay?.servedFolders ?? []).find((entry) => entry.name.toLowerCase() === name);
   if (!folder) {
-    throw new ClayError('not-found', `HTML Clay serves no folder named ${name}.`, { hint: OPEN_AN_APP });
+    throw new ClayError('not-found', `Hyperclay Desktop serves no folder named ${name}.`, { hint: OPEN_AN_APP });
   }
   const relative = relativePathname(url.pathname);
   const file = path.resolve(folder.path, relative);
