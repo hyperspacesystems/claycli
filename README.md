@@ -146,7 +146,7 @@ claycli newsletter (cancel | resume) (<document> | --site <site>) <issue>
 claycli analytics (<document> | --site <site>) <report> [--days <n> | --from <YYYY-MM-DD> --to <YYYY-MM-DD>] [--dim <name>] [--page <document>] [--steps <file|->] [--window <minutes>]
 claycli publish <folder> <account folder> [--public | --private] [--subdomain <name>] [--account <name>] [--prune [--prune-max <n>]] [--dry-run]
 claycli trash (list <folder> [--cursor <id>] | file <path> --if-match <etag> | restore <id>) [--account <name>]
-claycli app sell (<document> | --site <site>) --price <dollars> [--name <text>] [--version <1.0.0>] [--country <US>]
+claycli app sell (<document> | --site <site>) --price <dollars> [--name <text>] [--refund-days <0|14|30>] [--contact <email>] [--version <1.0.0>] [--country <US>]
 claycli app status (<document> | --site <site>)
 claycli app stop (<document> | --site <site>) [--give-away]
 claycli app check (<document> | --site <site>) --version <1.1.0> [--notes <text>] [--move <old>=<new>]... [--retire <name>]...

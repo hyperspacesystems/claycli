@@ -22,11 +22,13 @@ export function appTools({ document, site, account }) {
     {
       name: 'sell_app',
       title: 'Put an app on sale',
-      description: 'Put an HTML file on sale for a price, or change its price or name. The first call also freezes the page as version 1.0.0. If something is missing, nothing goes on sale: the answer lists each step that is not done, the problems in the page, and stripeUrl when the person has to make a Stripe account. Give that link to the person, and call this again when they are done. Needs a key made with "Can sell apps". Use only a price the person named.',
+      description: 'Put an HTML file on sale for a price, or change its price, name, refund promise or contact address. The first call also freezes the page as version 1.0.0. If something is missing, nothing goes on sale: the answer lists each step that is not done, the problems in the page, and stripeUrl when the person has to make a Stripe account. Give that link to the person, and call this again when they are done. Needs a key made with "Can sell apps". Use only a price the person named.',
       inputSchema: {
         ...app,
         price: z.number().int().min(300).max(50000).describe('In US cents: 900 is $9'),
         name: z.string().max(80).optional().describe('The name buyers see. Leave it out to keep the one it has.'),
+        refund_days: z.union([z.literal(0), z.literal(14), z.literal(30)]).optional().describe('Buyers read before they pay that they get a full refund within this many days. 0 promises none. 14 when nothing was chosen yet.'),
+        contact: z.string().max(254).optional().describe('Where buyers can write to the seller. Everybody who opens the page can see it, so ask the person which address to show.'),
         version: version.optional(),
         country: z.string().optional().describe("The seller's country as two letters, such as US. Only for a first Stripe account, and it cannot be changed later."),
       },
@@ -100,7 +102,7 @@ export function appActions({ nodeFor, targetFor, hyperclayAdapterFor, refuseRead
       const { host, adapter, id, ref, kind } = await appFor(input);
       return { ref, host, ...(await adapter.offer(kind, id)) };
     },
-    sell_app: changes((adapter, kind, id, { price, name, version: first, country }) => adapter.setOffer(kind, id, { state: 'on', price, name, version: first, country })),
+    sell_app: changes((adapter, kind, id, { price, name, refund_days, contact, version: first, country }) => adapter.setOffer(kind, id, { state: 'on', price, name, refund_days, contact, version: first, country })),
     stop_selling_app: changes((adapter, kind, id, { give_away: free }) => adapter.setOffer(kind, id, { state: free === true ? 'free' : 'off' })),
     check_app_release: changes((adapter, kind, id, { version: next, notes, moves, retired }) => adapter.checkRelease(kind, id, { version: next, notes, moves, retired })),
     ship_app_release: changes((adapter, kind, id, { version: next, buyers }) => adapter.shipRelease(kind, id, next, { buyers })),

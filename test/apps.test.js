@@ -48,14 +48,14 @@ async function withServer(run, { features = ['app-sales'] } = {}) {
 }
 
 test('app sell sends dollars as cents, and exits 1 while the app is not on sale yet', () => withServer(async ({ cli, seen }) => {
-  assert.equal((await cli('sell', 'hyperclay:7', '--price', '9.50', '--name', 'Rates', '--country', 'US')).code, 0);
-  assert.deepEqual(seen.at(-1), { name: 'PUT /documents/7/offer', query: {}, body: { state: 'on', price: 950, name: 'Rates', country: 'US' } });
+  assert.equal((await cli('sell', 'hyperclay:7', '--price', '9.50', '--name', 'Rates', '--refund-days', '30', '--contact', 'help@rates.example', '--country', 'US')).code, 0);
+  assert.deepEqual(seen.at(-1), { name: 'PUT /documents/7/offer', query: {}, body: { state: 'on', price: 950, name: 'Rates', refund_days: 30, contact: 'help@rates.example', country: 'US' } });
   assert.equal((await cli('sell', 'hyperclay:7', '--price', '9')).code, 1);
   assert.equal(seen.at(-1).body.price, 900);
 }));
 
 test('app sell, check, ship and refund send nothing without the value they need', () => withServer(async ({ cli, seen }) => {
-  for (const argv of [['sell', 'hyperclay:7'], ['sell', 'hyperclay:7', '--price', '$9'], ['sell', 'hyperclay:7', '--price', '9.505'], ['check', 'hyperclay:7'], ['ship', 'hyperclay:7', '--version', '1.1.0'], ['refund', 'sale-1'], ['refund', '--amount', '9'], ['check', 'hyperclay:7', '--version', '1.1.0', '--move', 'api.old']]) {
+  for (const argv of [['sell', 'hyperclay:7'], ['sell', 'hyperclay:7', '--price', '$9'], ['sell', 'hyperclay:7', '--price', '9.505'], ['sell', 'hyperclay:7', '--price', '9', '--refund-days', 'none'], ['check', 'hyperclay:7'], ['ship', 'hyperclay:7', '--version', '1.1.0'], ['refund', 'sale-1'], ['refund', '--amount', '9'], ['check', 'hyperclay:7', '--version', '1.1.0', '--move', 'api.old']]) {
     const { code, stderr } = await cli(...argv);
     assert.equal(code, 1, argv.join(' '));
     assert.match(stderr, /Usage: claycli app/, argv.join(' '));

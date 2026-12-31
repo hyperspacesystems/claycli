@@ -55,7 +55,7 @@ Usage:
   claycli analytics (<document> | --site <site>) <report> [--days <n> | --from <YYYY-MM-DD> --to <YYYY-MM-DD>] [--dim <name>] [--page <document>] [--steps <file|->] [--window <minutes>]
   claycli publish <folder> <account folder> [--public | --private] [--subdomain <name>] [--account <name>] [--prune [--prune-max <n>]] [--dry-run]
   claycli trash (list <folder> [--cursor <id>] | file <path> --if-match <etag> | restore <id>) [--account <name>]
-  claycli app sell (<document> | --site <site>) --price <dollars> [--name <text>] [--version <1.0.0>] [--country <US>]
+  claycli app sell (<document> | --site <site>) --price <dollars> [--name <text>] [--refund-days <0|14|30>] [--contact <email>] [--version <1.0.0>] [--country <US>]
   claycli app status (<document> | --site <site>)
   claycli app stop (<document> | --site <site>) [--give-away]
   claycli app check (<document> | --site <site>) --version <1.1.0> [--notes <text>] [--move <old>=<new>]... [--retire <name>]...
@@ -272,7 +272,7 @@ const COMMAND_USAGE = {
   analytics: 'Usage: claycli analytics (<document> | --site <site>) (summary | timeseries | pages | sources | scroll | sections | goals | funnel | funnels | frustration | errors | vitals | crawlers) [--days <n> | --from <YYYY-MM-DD> --to <YYYY-MM-DD>] [--dim <name>] [--page <document>] [--steps <file|->] [--window <minutes>]',
   publish: 'Usage: claycli publish <folder> <account folder> [--public | --private] [--subdomain <name>] [--account <name>] [--prune [--prune-max <n>]] [--dry-run]',
   trash: 'Usage: claycli trash (list <folder> [--cursor <id>] | file <path> --if-match <etag> | restore <id>) [--account <name>]',
-  app: 'Usage: claycli app (sell (<document> | --site <site>) --price <dollars> [--name <text>] [--version <1.0.0>] [--country <US>] | status (<document> | --site <site>) | stop (<document> | --site <site>) [--give-away] | check (<document> | --site <site>) --version <1.1.0> [--notes <text>] [--move <old>=<new>]... [--retire <name>]... | ship (<document> | --site <site>) --version <1.1.0> --buyers <n> | sales [<document>] [--since <YYYY-MM-DD>] [--before <date>] | refund <sale> --amount <dollars>)',
+  app: 'Usage: claycli app (sell (<document> | --site <site>) --price <dollars> [--name <text>] [--refund-days <0|14|30>] [--contact <email>] [--version <1.0.0>] [--country <US>] | status (<document> | --site <site>) | stop (<document> | --site <site>) [--give-away] | check (<document> | --site <site>) --version <1.1.0> [--notes <text>] [--move <old>=<new>]... [--retire <name>]... | ship (<document> | --site <site>) --version <1.1.0> --buyers <n> | sales [<document>] [--since <YYYY-MM-DD>] [--before <date>] | refund <sale> --amount <dollars>)',
   mcp: 'Usage: claycli mcp [--read-only] [--hosts <a,b>]',
 };
 
@@ -326,6 +326,8 @@ const FLAG_NAMES = {
   '--scope': 'scope',
   '--prune-max': 'pruneMax',
   '--price': 'price',
+  '--refund-days': 'refundDays',
+  '--contact': 'contact',
   '--country': 'country',
   '--notes': 'notes',
   '--buyers': 'buyers',
@@ -922,7 +924,8 @@ async function appCommand(argv, context) {
     if (words.length !== 0) throw usageFailure(usage);
     if (verb === 'sell') {
       input.price = parseDollars(flags.price, usage);
-      for (const name of ['name', 'version', 'country']) if (flags[name] !== undefined) input[name] = flags[name];
+      for (const name of ['name', 'contact', 'version', 'country']) if (flags[name] !== undefined) input[name] = flags[name];
+      if (flags.refundDays !== undefined) input.refund_days = parseWholeNumber(flags.refundDays, usage);
       run = (actions) => actions.sell_app(input);
     } else if (verb === 'check' || verb === 'ship') {
       if (flags.version === undefined) throw usageFailure(usage);
