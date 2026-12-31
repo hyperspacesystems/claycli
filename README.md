@@ -35,6 +35,17 @@ npx -y @panphora/claycli logout
 
 `status` prints the account, the `Key` or `Browser sign-in: "<name>" (<access>, <scope>)` line, when it expires, `Can send newsletters: yes` or `no`, and `Can move files to Trash: yes` or `no` (`status --json` always includes `signedIn` and `base`).
 
+### Use your own Hyperclay server
+
+If you run Hyperclay on your own server, name it once. Every command, and an MCP server you start after that, uses it from then on:
+
+```bash
+npx -y @panphora/claycli server acme.com
+npx -y @panphora/claycli login
+```
+
+`server` alone prints the server in use, and `server hyperclay.com` goes back. `--hyperclay-url` picks a server for one command, `CLAY_CLI_URL` for one shell, and each server keeps its own sign-in. A key in `CLAY_CLI_KEY` goes to the server in `CLAY_CLI_URL`, or to hyperclay.com without one.
+
 ## Use it as an MCP server
 
 Claude Code:
@@ -110,6 +121,7 @@ Sending newsletter issues needs an agent key made with "Can send newsletters". M
 claycli login [--browser | --start | --wait] [--hyperclay-url <url>]
 claycli logout [--hyperclay-url <url>]
 claycli status [--hyperclay-url <url>] [--json]
+claycli server [<address>]
 claycli mcp [--read-only] [--hosts <a,b>]
 claycli list [where] [--cursor <id>]
 claycli read <document> [--select <css>] [--range <start:length>] [--max-chars <n>]

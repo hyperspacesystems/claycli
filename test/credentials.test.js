@@ -118,7 +118,7 @@ test('login stores the key in a private file and prints who signed in', async ()
     });
 
     assert.equal(result.code, 0);
-    assert.match(result.stdout, /Signed in as david through "laptop" \(write, one account\)/);
+    assert.match(result.stdout, /Signed in as david on 127\.0\.0\.1:\d+ through "laptop" \(write, one account\)/);
     assert.ok(!result.stdout.includes(GOOD_KEY));
     assert.ok(!result.stderr.includes(GOOD_KEY));
 

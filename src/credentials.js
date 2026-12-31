@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -63,22 +64,73 @@ function httpsOnly() {
   });
 }
 
+function notAnAddress() {
+  return new ClayError('invalid-argument', 'That is not a server address.', {
+    hint: 'Give a name such as acme.com, or a whole address such as https://acme.com.',
+  });
+}
+
 function isLoopbackHost(hostname) {
   const host = String(hostname ?? '').toLowerCase();
   return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1' || host.endsWith('.localhost');
 }
 
-export function baseUrl({ flag, env = process.env } = {}) {
-  const base = flag || fromEnv(env, 'URL')?.value || DEFAULT_BASE;
+// The origin of an address a person typed or pasted: a bare name gets https, and a path or query is dropped.
+function originOf(typed) {
+  const text = String(typed).trim();
   let url;
   try {
-    url = new URL(String(base));
+    url = new URL(text.includes('://') ? text : `https://${text}`);
   } catch {
-    throw httpsOnly();
+    throw notAnAddress();
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw httpsOnly();
   if (url.protocol === 'http:' && !isLoopbackHost(url.hostname)) throw httpsOnly();
-  return String(base).replace(/\/+$/, '');
+  if (url.username || url.password) throw notAnAddress();
+  return url.origin;
+}
+
+export function serverPath(env = process.env) {
+  return path.join(configDir(env), 'server.json');
+}
+
+// The server `claycli server <address>` saved, or null. A file that cannot be read is an error: falling
+// back to hyperclay.com would send the person's work to the wrong server.
+export function savedServer(env = process.env) {
+  const file = serverPath(env);
+  let text;
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch (error) {
+    if (error?.code === 'ENOENT') return null;
+    throw unreadableServer(file);
+  }
+  try {
+    return originOf(JSON.parse(text).server || undefined);
+  } catch {
+    throw unreadableServer(file);
+  }
+}
+
+function unreadableServer(file) {
+  return new ClayError('invalid-argument', `claycli could not read ${file}.`, {
+    hint: 'Delete that file, then run `claycli server <address>` again.',
+  });
+}
+
+export async function saveServer(base, env = process.env) {
+  if (base === DEFAULT_BASE) await fs.rm(serverPath(env), { force: true });
+  else await writePrivateJson(serverPath(env), { v: 1, server: base });
+}
+
+function envBase(env) {
+  const variable = fromEnv(env, 'URL');
+  return variable ? originOf(variable.value) : null;
+}
+
+export function baseUrl({ flag, env = process.env } = {}) {
+  if (flag) return originOf(flag);
+  return envBase(env) ?? savedServer(env) ?? DEFAULT_BASE;
 }
 
 function unreadable(file) {
@@ -126,7 +178,9 @@ function checkedKey(key, source) {
 
 // What this host is signed in with: an agent key (from CLAY_CLI_KEY or a saved entry) or a browser sign-in.
 export async function readCredential(base, env = process.env) {
-  if (base === baseUrl({ env })) {
+  // The key in the environment belongs to the server in the environment, or to hyperclay.com. It is never
+  // sent to a saved server, which was chosen without it.
+  if (base === (envBase(env) ?? DEFAULT_BASE)) {
     const variable = fromEnv(env, 'KEY');
     if (variable) return { kind: 'key', key: checkedKey(variable.value, variable.name) };
   }

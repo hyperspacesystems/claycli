@@ -3,12 +3,13 @@ import { createRequire } from 'node:module';
 import readline from 'node:readline';
 
 import { ClayError, asClayError, exitCode, redact } from './errors.js';
-import { baseUrl, isAgentKey, readCredential, readSavedCredential, removeKey, saveKey } from './credentials.js';
+import { DEFAULT_BASE, baseUrl, isAgentKey, readCredential, readSavedCredential, removeKey, saveKey, saveServer } from './credentials.js';
 import { browserLogin, listenLogin, openBrowser, pendingPath, revokeCredential, startLogin, waitLogin } from './oauth.js';
 import { browserSignIn } from './hosts/hyperclay-mcp.js';
 import { whoami } from './hosts/whoami.js';
 import { runMcp } from './mcp.js';
 import { buildActions } from './runtime.js';
+import { checkServer, sayError, sayResult, serverName, speaker } from './server.js';
 
 const require = createRequire(import.meta.url);
 const VERSION = require('../package.json').version;
@@ -19,6 +20,7 @@ Usage:
   claycli login [--browser | --start | --wait] [--hyperclay-url <url>]
   claycli logout [--hyperclay-url <url>]
   claycli status [--hyperclay-url <url>] [--json]
+  claycli server [<address>]
   claycli mcp [--read-only] [--hosts <a,b>]
   claycli list [where] [--cursor <id>]
   claycli read <document> [--select <css>] [--range <start:length>] [--max-chars <n>]
@@ -64,6 +66,8 @@ Usage:
   claycli app refund <sale> --amount <dollars>
 
 Commands that take a <document> also take --json, --host <host> and --hyperclay-url <url>.
+claycli server acme.com makes every command use your own Hyperclay server from now on, and
+claycli server hyperclay.com goes back. --hyperclay-url picks a server for one command.
 Your agent key is only read from stdin or the CLAY_CLI_KEY environment variable.
 `;
 
@@ -150,6 +154,30 @@ function expiresLabel(expiresAt) {
   return date.toISOString().slice(0, 10);
 }
 
+const onServer = (base) => (base === DEFAULT_BASE ? '' : ` on ${serverName(base)}`);
+
+async function serverCommand(argv, { stdout, env }) {
+  const usage = COMMAND_USAGE.server;
+  const { flags, positionals } = parseCommandArgv(argv, usage);
+  if (positionals.length > 1) throw usageFailure(usage);
+  const answer = (base, line) => {
+    stdout.write(flags.json ? `${JSON.stringify({ server: base }, null, 2)}\n` : `${line}\n`);
+    return 0;
+  };
+  if (positionals.length === 0) {
+    const base = baseUrl({ env });
+    return answer(base, base);
+  }
+  const base = baseUrl({ flag: positionals[0], env });
+  if (base !== DEFAULT_BASE) await checkServer(base);
+  await saveServer(base, env);
+  const used = baseUrl({ env });
+  const lines = [`claycli uses ${serverName(base)} from now on.`];
+  if (used !== base) lines.push(`CLAY_CLI_URL is set to ${used}, and it wins until you remove it.`);
+  else if (!(await readCredential(base, env))) lines.push('Sign in to it with `claycli login` or `claycli login --browser`.');
+  return answer(base, lines.join('\n'));
+}
+
 async function login(argv, { stdin, stdout, stderr, env }) {
   const mode = ['--browser', '--start', '--wait', '--listen'].find((flag) => argv.includes(flag));
   const nonceAt = argv.indexOf('--nonce');
@@ -163,6 +191,7 @@ async function login(argv, { stdin, stdout, stderr, env }) {
       await listenLogin(base, { env, nonce });
       return 0;
     }
+    if (mode !== '--wait' && base !== DEFAULT_BASE) await checkServer(base);
     if (mode === '--start') {
       const url = await startLogin(base, { env });
       if (flags.json) stdout.write(`${JSON.stringify({ status: 'waiting', url }, null, 2)}\n`);
@@ -192,6 +221,7 @@ async function login(argv, { stdin, stdout, stderr, env }) {
   if (!isAgentKey(key)) {
     throw new ClayError('invalid-key', 'That is not an agent key. Copy it from the dashboard: it starts with hcak_.');
   }
+  if (base !== DEFAULT_BASE) await checkServer(base);
   const info = await whoami(base, key);
   await saveKey(base, key, env);
   const name = info?.key?.name || 'unnamed key';
@@ -200,7 +230,7 @@ async function login(argv, { stdin, stdout, stderr, env }) {
     return 0;
   }
   stdout.write(
-    `Signed in as ${info?.person?.username} through "${name}" (${info?.key?.access}, ${scopeLabel(info?.key?.scope)})\n`,
+    `Signed in as ${info?.person?.username}${onServer(base)} through "${name}" (${info?.key?.access}, ${scopeLabel(info?.key?.scope)})\n`,
   );
   return 0;
 }
@@ -241,7 +271,7 @@ async function status(argv, { stdout, env }) {
     return 0;
   }
   const k = info.key || {};
-  stdout.write(`Signed in as ${info.person?.username}\n`);
+  stdout.write(`Signed in as ${info.person?.username}${onServer(base)}\n`);
   if (browser) stdout.write(`Browser sign-in: "${k.name}" (${k.access}, ${scopeLabel(k.scope)})\n`);
   else stdout.write(`Key: "${k.name}" (${k.prefix}\u2026, ${k.access}, ${scopeLabel(k.scope)})\n`);
   stdout.write(`Expires: ${expiresLabel(k.expiresAt)}\n`);
@@ -274,6 +304,7 @@ const COMMAND_USAGE = {
   trash: 'Usage: claycli trash (list <folder> [--cursor <id>] | file <path> --if-match <etag> | restore <id>) [--account <name>]',
   app: 'Usage: claycli app (sell (<document> | --site <site>) --price <dollars> [--name <text>] [--refund-days <0|14|30>] [--contact <email>] [--version <1.0.0>] [--country <US>] | status (<document> | --site <site>) | stop (<document> | --site <site>) [--give-away] | check (<document> | --site <site>) --version <1.1.0> [--notes <text>] [--move <old>=<new>]... [--retire <name>]... | ship (<document> | --site <site>) --version <1.1.0> --buyers <n> | sales [<document>] [--since <YYYY-MM-DD>] [--before <date>] | refund <sale> --amount <dollars>)',
   mcp: 'Usage: claycli mcp [--read-only] [--hosts <a,b>]',
+  server: 'Usage: claycli server [<address>] [--json]',
 };
 
 const FLAG_NAMES = {
@@ -440,7 +471,8 @@ async function buildForDocument(context, flags) {
   });
 }
 
-function printResult(result, flags, context) {
+function printResult(answer, flags, context) {
+  const result = sayResult(answer, context.say);
   if (flags.json) {
     context.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     return;
@@ -973,6 +1005,7 @@ async function dispatch(argv, context) {
   if (command === 'login') return login(rest, context);
   if (command === 'logout') return logout(rest, context);
   if (command === 'status') return status(rest, context);
+  if (command === 'server') return serverCommand(rest, context);
   if (command === 'mcp') return mcpCommand(rest, context);
   if (command === 'list') return listCommand(rest, context);
   if (command === 'read') return readCommand(rest, context);
@@ -998,8 +1031,18 @@ async function dispatch(argv, context) {
   return 1;
 }
 
+// How this command's errors are worded: for the server it used. An address nobody can read is
+// itself the error, and that one is worded as written.
+function sayFor(argv, env) {
+  try {
+    return speaker({ base: baseUrl({ flag: parseArgv(argv).flags.url, env }), env });
+  } catch {
+    return (text) => text;
+  }
+}
+
 export async function main(argv, { stdin, stdout, stderr, env, cwd }) {
-  const context = { stdin, stdout, stderr, env, cwd: cwd ?? process.cwd() };
+  const context = { stdin, stdout, stderr, env, cwd: cwd ?? process.cwd(), say: sayFor(argv, env) };
   const json = argv.includes('--json');
   try {
     if (argv.some((arg) => KEY_IN_ARGV.test(String(arg)))) {
@@ -1007,7 +1050,7 @@ export async function main(argv, { stdin, stdout, stderr, env, cwd }) {
     }
     return await dispatch(argv, context);
   } catch (error) {
-    const clay = asClayError(error);
+    const clay = sayError(asClayError(error), context.say);
     if (clay.details?.usage) {
       if (json) {
         stdout.write(`${JSON.stringify({ error: { code: 'usage', message: clay.details.usage } }, null, 2)}\n`);

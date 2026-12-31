@@ -3,15 +3,17 @@ import { createRequire } from 'node:module';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ClayError } from './errors.js';
+import { DEFAULT_BASE, baseUrl } from './credentials.js';
 import { buildActions } from './runtime.js';
+import { speaker } from './server.js';
 import { INSTRUCTIONS, TOOLS, registerTools } from './tools.js';
 
 const require = createRequire(import.meta.url);
 const VERSION = require('../package.json').version;
 
-export function createMcpServer({ actions, readOnly = false, version = VERSION }) {
-  const server = new McpServer({ name: 'claycli', version }, { instructions: INSTRUCTIONS });
-  registerTools(server, { actions, tools: TOOLS.filter((tool) => !readOnly || tool.read) });
+export function createMcpServer({ actions, readOnly = false, version = VERSION, say = null }) {
+  const server = new McpServer({ name: 'claycli', version }, { instructions: say === null ? INSTRUCTIONS : say(INSTRUCTIONS) });
+  registerTools(server, { actions, say, tools: TOOLS.filter((tool) => !readOnly || tool.read) });
   return server;
 }
 
@@ -76,7 +78,9 @@ export async function runMcp({ env, cwd, argv = [] }) {
     hosts,
     hyperclayUrl,
   });
-  const server = createMcpServer({ actions, readOnly, version: VERSION });
+  const base = baseUrl({ flag: hyperclayUrl, env });
+  const say = base === DEFAULT_BASE ? null : speaker({ base, env });
+  const server = createMcpServer({ actions, readOnly, version: VERSION, say });
   await server.connect(new StdioServerTransport());
   return server;
 }

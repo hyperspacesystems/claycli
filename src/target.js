@@ -141,12 +141,20 @@ function htmlClayFromUrl(url, port, env, found) {
   return { host: 'htmlclay', port, id: htmlClayDocumentId(ref), path: relative, ref };
 }
 
-function loopbackTarget(url, found, roots, hostOverride, env) {
+// Whether an address is on the connected server: its own, or a name under it (maya.acme.com).
+function isOnServer(url, base) {
+  if (!base) return false;
+  const server = new URL(base);
+  return url.protocol === server.protocol && url.port === server.port
+    && (url.hostname === server.hostname || url.hostname.endsWith(`.${server.hostname}`));
+}
+
+function loopbackTarget(url, found, roots, hostOverride, env, hyperclayBase) {
   const port = portOf(url);
   const root = roots.find((entry) => entry.port === port) || null;
   const clayServes = Boolean(found.htmlClay) && found.htmlClay.port === port;
 
-  if (hostOverride === 'hyperclay') return hyperclayUrlTarget(url);
+  if (hostOverride === 'hyperclay' || (!hostOverride && isOnServer(url, hyperclayBase))) return hyperclayUrlTarget(url);
   if (hostOverride === 'local') {
     if (!root) throw ambiguousTarget(url.href, hostOverride);
     return localFromUrl(url, roots);
@@ -171,7 +179,7 @@ export function hyperclayUrlTarget(url) {
 
 export async function resolveTarget(
   document,
-  { cwd = process.cwd(), env = process.env, platform = process.platform, discovered, hostOverride = null } = {},
+  { cwd = process.cwd(), env = process.env, platform = process.platform, discovered, hostOverride = null, hyperclayBase = null } = {},
 ) {
   if (typeof document !== 'string' || document.trim() === '') {
     throw new ClayError('not-found', 'No HTML file was given.', { hint: DOCUMENT_FORMS });
@@ -200,7 +208,7 @@ export async function resolveTarget(
         if (hostOverride && hostOverride !== 'hyperclay') throw ambiguousTarget(reference, hostOverride);
         return hyperclayUrlTarget(url);
       }
-      return loopbackTarget(url, found, roots, hostOverride, env);
+      return loopbackTarget(url, found, roots, hostOverride, env, hyperclayBase);
     }
   }
 

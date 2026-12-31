@@ -1180,7 +1180,7 @@ test('status with a browser sign-in reads its access, scope and expiry from whoa
     const older = await runCli(['status'], { env });
 
     assert.equal(current.code, 0, current.stderr);
-    assert.match(current.stdout, /^Signed in as acct_1$/m);
+    assert.match(current.stdout, /^Signed in as acct_1 on 127\.0\.0\.1:\d+$/m);
     assert.match(current.stdout, /^Browser sign-in: "Agent" \(read-write, everything\)$/m);
     assert.match(current.stdout, /^Expires: /m);
     assert.match(current.stdout, /^Can send newsletters: no$/m);
