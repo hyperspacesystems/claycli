@@ -4,6 +4,20 @@
 
 ### Added
 - `claycli server <address>` makes claycli use your own Hyperclay server from now on.
+- `claycli app sell` puts an HTML file or `--site` on sale on a server where selling is on, with `--price`, `--name`, `--refund-days`, `--contact`, `--version` and `--country`.
+- `claycli app status` shows an app's offer and buyer counts, and `claycli app stop` stops new sales or makes the app free again with `--give-away`, on a server where selling is on.
+- `claycli app check` with `--version`, `--notes`, `--move` and `--retire` tests a release against every version buyers have, and `claycli app ship` with `--version` and `--buyers` offers it to buyers on a server where selling is on.
+- `claycli app sales` with `--since` and `--before` lists sales, and `claycli app refund <sale> --amount <dollars>` refunds a buyer in full and closes their copy on a server where selling is on.
+- `claycli mcp` adds the `app_status`, `sell_app`, `stop_selling_app`, `check_app_release`, `ship_app_release`, `list_app_sales` and `refund_app_sale` tools on a server where selling is on.
+- Commands that take a local HTML file, `claycli publish` and `create_document` accept `.hyperclay` files as well as `.htmlclay` and `.html` files.
+
+### Changed
+- `claycli server` with no address prints the server in use, and `claycli login`, `claycli status`, error hints and MCP tool descriptions name your connected server instead of `hyperclay.com`.
+- Error hints and MCP instructions call the desktop app Hyperclay Desktop instead of HTML Clay.
+
+### Fixed
+- `claycli server <address>` and `claycli login` check that a custom server answers as Hyperclay before saving it or sending an agent key.
+- Passing a `/_/open/<id>` link from another server stops with an error instead of looking up that file number on the server `claycli` is using.
 
 ## [0.15.0] - 2026-12-27
 
