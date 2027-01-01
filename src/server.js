@@ -41,7 +41,7 @@ export async function checkServer(base, { fetchImpl = fetch } = {}) {
   }
   if (response.status === 401 && typeof body?.error?.code === 'string') return;
   if (response.status >= 500 || response.status === 429) {
-    throw new ClayError('host-unavailable', `${serverName(base)} answered ${response.status}.`, { status: response.status, retryable: true });
+    throw new ClayError('host-unavailable', `${serverName(base)} answered with ${response.status}. Try again later.`, { status: response.status, retryable: true });
   }
   if (response.status === 404 && typeof body?.error?.code === 'string') {
     throw new ClayError('not-found', `${serverName(base)} does not have agent keys turned on.`, {

@@ -66,7 +66,7 @@ Usage:
   claycli app refund <sale> --amount <dollars>
 
 Commands that take a <document> also take --json, --host <host> and --hyperclay-url <url>.
-claycli server acme.com makes every command use your own Hyperclay server from now on, and
+claycli server acme.com makes every command use your own Hyperclay server from now on.
 claycli server hyperclay.com goes back. --hyperclay-url picks a server for one command.
 Your agent key is only read from stdin or the CLAY_CLI_KEY environment variable.
 `;

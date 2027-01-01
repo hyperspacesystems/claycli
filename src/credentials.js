@@ -66,7 +66,7 @@ function httpsOnly() {
 
 function notAnAddress() {
   return new ClayError('invalid-argument', 'That is not a server address.', {
-    hint: 'Give a name such as acme.com, or a whole address such as https://acme.com.',
+    hint: 'Use an address such as acme.com or https://acme.com.',
   });
 }
 

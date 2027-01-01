@@ -37,14 +37,14 @@ npx -y @panphora/claycli logout
 
 ### Use your own Hyperclay server
 
-If you run Hyperclay on your own server, name it once. Every command, and an MCP server you start after that, uses it from then on:
+If you run Hyperclay on your own server, set its address once and sign in. Every command uses it from then on, including any MCP server you start afterwards:
 
 ```bash
 npx -y @panphora/claycli server acme.com
 npx -y @panphora/claycli login
 ```
 
-`server` alone prints the server in use, and `server hyperclay.com` goes back. `--hyperclay-url` picks a server for one command, `CLAY_CLI_URL` for one shell, and each server keeps its own sign-in. A key in `CLAY_CLI_KEY` goes to the server in `CLAY_CLI_URL`, or to hyperclay.com without one.
+`server` alone prints the server in use, and `server hyperclay.com` goes back. `--hyperclay-url` picks a server for one command, and `CLAY_CLI_URL` picks one for a shell. Each server keeps its own sign-in. A key in `CLAY_CLI_KEY` goes to the server in `CLAY_CLI_URL`, or to hyperclay.com when `CLAY_CLI_URL` is not set.
 
 ## Use it as an MCP server
 
