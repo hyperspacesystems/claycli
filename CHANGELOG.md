@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- `claycli server <address>` makes claycli use your own Hyperclay server from now on.
+
 ## [0.15.0] - 2026-12-27
 
 ### Added
