@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-31
+
 ### Added
 - `claycli server <address>` makes claycli use your own Hyperclay server from now on.
 - `claycli app sell` puts an HTML file or `--site` on sale on a server where selling is on, with `--price`, `--name`, `--refund-days`, `--contact`, `--version` and `--country`.
